@@ -7,6 +7,8 @@ How The Winding Gallery works, and why it is built the way it is.
 ```
  browser ──────────────────────────────────────────────────────────────┐
  │  public/main.js        the world: path, segments, plates, tour      │
+ │  public/sky.js         panorama, lunar projection and reflections  │
+ │  public/garden.js      landmarks, planting, paper lights and falls │
  │  public/gallery-math.js pure math (also imported by the test suite) │
  │  three.js (ESM import map → /vendor/three/…)                        │
  └──────────────▲───────────────────────────────────────────────────────┘
@@ -39,7 +41,7 @@ edit is what runs.
 | E2E harness | Chrome DevTools Protocol scripts | headless Chrome suspends rAF; CDP screenshot-pumping drives frames, `window.__winding()` exposes state |
 | CI/CD | GitHub Actions | CI matrix (Node 22/24/26) · Pages deploy from `docs/` · tag-triggered npm publish |
 | Publishing | npm **trusted publishing** (OIDC) | tokenless, provenance-attested; prereleases → `next`, stable → `latest`; release notes from `CHANGELOG.md` |
-| Assets | CC0 only (`ASSETS.md`) | ambientCG PBR textures, Khronos lantern slimmed 9.6 MB → 271 KB via glTF-Transform |
+| Assets | Local files in `public/assets/` | Meshopt GLBs, surface maps, sky, font and starter exhibition. See [asset credits](ASSETS.md). |
 
 ## The server (`server.js`)
 
@@ -50,6 +52,9 @@ unstarted `http.Server` the suite binds to an ephemeral port.
 - **`scanPhotos`** walks the photo directory (≤ 6 levels, ≤ 5 000 images,
   dotfiles and `node_modules` skipped), natural-sorted, URL-encoding each
   relative path.
+- The CLI selects the bundled Monet exhibition when neither a directory
+  argument nor a default `photos/` folder is present. `/api/photos?demo`
+  serves that collection without scanning or changing the selected directory.
 - **`safeJoin`** is the security boundary: decode, resolve against the
   root, require the result stays inside it. Handles encoded (`%2e%2e`)
   and malformed (`%zz`) escapes. Every file route goes through it.
@@ -63,7 +68,7 @@ unstarted `http.Server` the suite binds to an ephemeral port.
 over overlapping sine curvatures (`gallery-math.js`), sampled every
 0.5 m. Curvature amplitudes are bounded (unit-tested) so the minimum turn
 radius always exceeds the path width. This bounds local turning, but
-does not guarantee that distant stretches never intersect. Height climbs ~2 m per 100 m with rolling
+does not guarantee that distant stretches never intersect. Height climbs ~2.4 m per 100 m with rolling
 swells, so the horizon is never flat.
 
 **Segment streaming.** The world exists only near the walker: every 16 m
@@ -78,20 +83,27 @@ endless gallery from a finite collection, deterministic per segment.
 Photos are fetched → `createImageBitmap` (decode off the main thread,
 pre-flipped) → downscaled to ≤ 2048 px → reference-counted in a texture
 cache keyed by URL; the count hitting zero disposes GPU memory. Frames
-are rebuilt to each photo's true aspect; plaques are canvas textures.
+are rebuilt to each photo's true aspect. Plaques are canvas textures. The
+camera refits the image on viewport changes and late image decodes.
 
 **Modes.** One state variable drives the camera:
 `walk` (pointer-lock WASD constrained to path coordinates `(s, lateral)`,
-plus scroll-glide) → `flying` (eased flight to a plate) → `inspect`
-(parchment panel) → `returning`. The **Keeper's Tour** is a second state
+plus scroll or touch glide) → `flying` (eased flight to a plate) → `inspect`
+(caption below the frame) → `returning`. The **Keeper's Tour** is a second state
 machine layered on top (`travel → behold → dwell → depart`) that reuses
 those same transitions, with a wisp (emissive core + additive glow +
 point light) leading the way. Any input hands control back.
 
-**Lighting** is deliberately cheap: hemisphere + moon directional + one
-flickering walker light + emissive/unlit materials for photos and glows.
-At default quality, the moon and walker light cast shadows; low quality
-disables them.
+**Sky and lighting.** `sky.js` projects the cloud panorama and lunar map
+and bakes reflections with PMREM. The moon and nearest lamp cast shadows.
+Low quality keeps four of the six local lights and skips shadows and
+post-processing. Both modes cap the render surface at roughly 3.7 million
+pixels and poll a WebGL fence to avoid queuing frames on slower GPUs.
+
+**Landmarks.** `garden.js` places the Blender observatory and star dial
+on alternating islands. Each segment owns its footlight and flower instance
+buffers. The flowers draw only within 32 m of the segment centre. Waterfalls
+share one geometry, material and time uniform across the walk.
 
 ## Testing strategy
 
@@ -133,7 +145,8 @@ bin/cli.js                  CLI entry (`winding-gallery`)
 server.js                   HTTP server library + argv bootstrap
 public/                     the app (index.html, main.js, style.css)
 public/gallery-math.js      pure logic shared with tests
-public/assets/              vendored CC0 textures + lantern (ASSETS.md)
+public/assets/              runtime models, maps, type and paintings (ASSETS.md)
+assets/blender/             editable scenes and review renders
 scripts/make-sample-photos  dependency-free PNG conjurer
 scripts/changelog-notes.js  Keep-a-Changelog → release-notes extractor
 test/                       node --test suite (units, HTTP, tarball, changelog)

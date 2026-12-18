@@ -43,7 +43,7 @@ test('curvature keeps the local turn radius wider than the causeway', () => {
 });
 
 test('the path climbs forever', () => {
-  // pathHeight = 0.02·s ± 2 m of swell: over a long stretch it must rise
+  // The steady climb must outweigh the rolling hills over a long stretch.
   assert.ok(pathHeight(10000) > pathHeight(0) + 150);
 });
 

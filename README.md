@@ -37,12 +37,10 @@ place you can *walk through*:
 - **An endless path.** The causeway is generated ahead of you and
   dissolved behind you, winding and gently climbing forever. When the
   collection runs out, it begins again — the gallery never ends.
-- **A place, not a page.** Real CC0 surfaces (mossy cobblestones, rock,
-  bark from [ambientCG](https://ambientcg.com)), Blender-authored layered
-  islands and original Blender-authored bronze lanterns and carved pedestals — under moonlight and
-  moon-shadow, blooming lantern flames, an aurora and a milky-way band,
-  fireflies, windswept Blender mountain pines with distance-based detail on the drifting
-  islands, and a breathing sea of moonlit cloud below the path.
+- **Above the clouds.** Watch paper lanterns drift past the observatory
+  and waterfalls disappear into the cloud deck. Follow the bellflowers
+  and brass footlights to the next arch. The Blender models, sky, lunar
+  map and lettering all load locally.
 - **Wings & waygates.** Subfolders become *wings* of the gallery: each
   hangs together on the path, announced by a stone waygate carved with
   its name. Press **M** for the Wayfarer's Map and step to any wing.
@@ -65,6 +63,9 @@ for fnm/asdf/mise). Development uses [pnpm](https://pnpm.io).
 ```sh
 pnpm install
 
+# explore the built-in Monet exhibition on a fresh install
+pnpm start
+
 # hang your own photographs (jpg, png, webp, gif, avif, bmp — scanned recursively)
 pnpm start -- ~/Pictures/landscapes
 
@@ -73,7 +74,11 @@ pnpm run samples
 pnpm start
 ```
 
-Then open **http://localhost:4173** and *step onto the path*.
+Open **http://localhost:4173** and choose **Enter gallery** or **Take a guided tour**.
+With no directory argument, the server looks for `photos/`. If that folder
+is missing, it shows six Monet paintings from the Art Institute of Chicago.
+Open [the starter exhibition](http://localhost:4173/?demo) at any time with
+`?demo`. Your own photos stay separate.
 
 Or install globally and point it anywhere:
 
@@ -90,6 +95,8 @@ winding-gallery ~/Pictures/landscapes --port=4173
 | **W A S D** / arrows | walk · **Shift** to hurry |
 | **Mouse** | look around |
 | **Scroll** | glide along the path — works even without clicking in |
+| **Swipe** | glide forward or back, or drag sideways to turn |
+| **Tap a photo** | see the image up close, then tap to return |
 | **E** or **Click** on a plate | behold it — the view flies up close, with its name and number |
 | **Esc** / **E** / click | return to the path |
 | **T** | the **Keeper's Tour** — a wisp leads a self-playing exhibition, plate to plate; any key hands the path back to you |
@@ -111,7 +118,7 @@ winding-gallery ~/Pictures/landscapes --port=4173
   off-thread, downscaled to 2048 px, and reference-counted so an infinite
   walk stays lean. Plate numbering is in Roman numerals, as is proper for
   a wizard's collection.
-- Bundled art is CC0 or original MIT-licensed work — see [ASSETS.md](ASSETS.md).
+- [ASSETS.md](ASSETS.md) lists the sources, licenses and Blender rebuild commands.
 
 ## 🧪 Development
 

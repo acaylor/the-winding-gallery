@@ -13,6 +13,18 @@ import { groupWings } from './public/gallery-math.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
+const STARTER_DIR = path.join(PUBLIC, 'assets', 'monet');
+// Art Institute of Chicago object IDs double as the local filenames.
+const MONET = [
+  [81545, 'Stacks of Wheat (Sunset, Snow Effect)', '1890–91'],
+  [16568, 'Water Lilies', '1906'],
+  [14620, 'Cliff Walk at Pourville', '1882'],
+  [16584, 'Houses of Parliament, London', '1900–01'],
+  [4783, 'Poppy Field (Giverny)', '1890–91'],
+  [20545, 'Rocks at Port-Goulphar, Belle-Île', '1886'],
+].map(([id, name, year]) => ({
+  name, year, artist: 'Claude Monet', src: `/assets/monet/${id}.webp`, wing: '',
+}));
 // Resolve three through Node's module resolution — when this package is
 // installed from npm, three is hoisted to a *sibling* node_modules, not
 // nested inside ours, so a hardcoded ROOT/node_modules path would miss it.
@@ -30,6 +42,7 @@ export const MIME = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
   '.gif': 'image/gif',
   '.avif': 'image/avif',
   '.bmp': 'image/bmp',
@@ -114,7 +127,8 @@ export function createGalleryServer(photoDir) {
 
     if (p === '/api/photos') {
       // group into contiguous wings so subfolders hang together on the path
-      const { photos, wings } = groupWings(await scanPhotos(photoDir));
+      const demo = photoDir === STARTER_DIR || url.searchParams.has('demo');
+      const { photos, wings } = groupWings(demo ? MONET : await scanPhotos(photoDir));
       return send(res, 200, JSON.stringify({ dir: photoDir, photos, wings }), {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-cache',
@@ -149,6 +163,7 @@ export function createGalleryServer(photoDir) {
 export function startFromArgv(argv = process.argv.slice(2)) {
   let photoDir = path.join(process.cwd(), 'photos');
   if (!fs.existsSync(photoDir)) photoDir = path.join(ROOT, 'photos');
+  if (!fs.existsSync(photoDir)) photoDir = STARTER_DIR;
   let port = Number(process.env.PORT) || 4173;
   for (const arg of argv) {
     if (arg.startsWith('--dir=')) photoDir = arg.slice(6);
@@ -162,7 +177,7 @@ export function startFromArgv(argv = process.argv.slice(2)) {
     console.log('');
     console.log('  ✦ The Winding Gallery');
     console.log(`    path:    http://localhost:${server.address().port}`);
-    console.log(`    photos:  ${photoDir}`);
+    console.log(`    photos:  ${photoDir === STARTER_DIR ? 'Claude Monet · starter exhibition' : photoDir}`);
     if (!fs.existsSync(photoDir)) {
       console.log('    (that directory does not exist yet — run `npm run samples`');
       console.log('     to conjure placeholder plates, or pass your own directory:');

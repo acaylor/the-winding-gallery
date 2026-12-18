@@ -1,6 +1,8 @@
 // ✦ The Winding Gallery ✦
 // An endless winding sky-path hung with your photographs.
 import * as THREE from 'three';
+import { skyGarden } from './garden.js';
+import { buildSky, moonDirection as MOON_DIR } from './sky.js';
 import { GLTFLoader } from '/vendor/three-addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/vendor/three-addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from '/vendor/three-addons/postprocessing/EffectComposer.js';
@@ -27,14 +29,11 @@ const TEX_MAX = 2048;
 
 const COL = {
   night: 0x0b0e1c,
-  // a dim, cool slate that leans toward the mist/horizon rather than the
-  // old near-black indigo, so distant path fades into the sea as one
-  // ribbon instead of leaving dark stone stranded against the pale mist
-  fog: 0x1b2140,
+  fog: 0xb4a5df,
   stone: 0x474b5e,
   stoneDark: 0x33374a,
   gold: 0xe0b64a,
-  flame: 0xffc46b,
+  flame: 0xffad47,
 };
 
 // colors pushed past 1.0 render as HDR emitters, which is what the bloom
@@ -92,38 +91,41 @@ const LOW_FX = query.get('quality') === 'low';
 const CAPTURE_MODE = query.get('capture');
 
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: LOW_FX });
+const gl = renderer.getContext();
+// The composer holds several half-float surfaces. Budget the physical
+// pixel count so a high-DPI display cannot multiply every pass by four.
+function pixelRatio() {
+  return Math.min(devicePixelRatio, 2, Math.sqrt(2560 * 1440 / (innerWidth * innerHeight)));
+}
+renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
-// AgX rolls the highlights off more gracefully than ACES and keeps the
-// night's colours from oversaturating under the lantern glow. It is free
-// (applied in the OutputPass at default quality, in the renderer at low),
-// so it grades every pipeline. Exposure lifted to compensate for AgX's
-// darker mid-tones.
-renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.05;
+// Keep photographs and the sky in their original sRGB colours.
+renderer.toneMapping = THREE.LinearToneMapping;
+renderer.toneMappingExposure = 1;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 if (!LOW_FX) {
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 }
 
 const scene = new THREE.Scene();
-// default quality runs a touch denser — the height-fog curve thins it
-// again above the walker, so only the middle distance gains breath
-scene.fog = new THREE.FogExp2(COL.fog, LOW_FX ? 0.0105 : 0.0125);
+scene.fog = new THREE.FogExp2(COL.fog, 0.013);
 
-const camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 2500);
+function viewAngle() {
+  return THREE.MathUtils.clamp(65 + (1.48 - innerWidth / innerHeight) * 25, 65, 92);
+}
+const camera = new THREE.PerspectiveCamera(viewAngle(), innerWidth / innerHeight, 0.1, 2500);
 
 // post: bloom so the flames, moon and wisp genuinely glow (tone mapping
 // moves into the OutputPass; the multisampled HDR target keeps the AA)
 let composer = null;
 if (!LOW_FX) {
   const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
-    type: THREE.HalfFloatType, samples: 4,
+    type: THREE.HalfFloatType, samples: 2,
   });
   composer = new EffectComposer(renderer, rt);
-  composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  composer.setPixelRatio(pixelRatio());
   composer.addPass(new RenderPass(scene, camera));
   // ground-truth ambient occlusion: corners, seams and contact points
   // darken the way night stone should (before bloom, so glows stay clean)
@@ -151,12 +153,9 @@ if (!LOW_FX) {
     });
   };
   composer.addPass(gtao);
-  // threshold sits above the photos' peak brightness (unlit plates reach
-  // ~exposure = 1.05) so only deliberate HDR emitters — flames at 1.7x, the
-  // moon, the keeper's wisp, fireflies — cross it and bloom. Photographs and
-  // gold-frame speculars stay crisp instead of washing into halos.
+  // Only emitters should bloom. The photographs peak at 1 in linear space.
   composer.addPass(new UnrealBloomPass(
-    new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.3, 1.1));
+    new THREE.Vector2(innerWidth, innerHeight), 0.23, 0.46, 1.15));
   // A restrained vignette. Keep dark stone clean: linear HDR grain was
   // amplified by the output transform and obscured the surface detail.
   const gradePass = new ShaderPass({
@@ -186,13 +185,8 @@ if (!LOW_FX) {
   composer.addPass(new OutputPass());
 }
 
-const MOON_DIR = new THREE.Vector3(-0.4, 0.8, -0.5).normalize();
-// the ambient floor is lifted enough that unlit stone reads as cool
-// moon-blue rather than black — dark, but its texture legible. The
-// lantern pools (point lights, intensity 9–26) still dominate by a wide
-// margin, so the night is kept.
-scene.add(new THREE.HemisphereLight(0x8491b3, 0x45414b, 1.15));
-const moonLight = new THREE.DirectionalLight(0xb4c6ed, 1.9);
+scene.add(new THREE.HemisphereLight(0x8baaff, 0xa7788b, 1.18));
+const moonLight = new THREE.DirectionalLight(0xb3d8ff, 2.05);
 moonLight.position.copy(MOON_DIR);
 scene.add(moonLight, moonLight.target);
 if (!LOW_FX) {
@@ -214,85 +208,13 @@ const rimLight = new THREE.DirectionalLight(0x8598bc, 0.65);
 rimLight.position.set(0.55, 0.45, 0.6);
 scene.add(rimLight);
 
-// Warm lantern-light that travels with the walker — and casts real
-// shadows, so plinths, curbs and arches are grounded by their own dark
-const walkerLight = new THREE.PointLight(COL.flame, 26, 30, 2);
-if (!LOW_FX) {
-  walkerLight.castShadow = true;
-  walkerLight.shadow.mapSize.set(1024, 1024);
-  walkerLight.shadow.camera.near = 0.5;
-  walkerLight.shadow.camera.far = 30;
-  walkerLight.shadow.bias = -0.006;
-}
+// A soft bounce from the walkway, without drawing another six shadow maps.
+const walkerLight = new THREE.PointLight(0xffb067, 3, 12, 2);
 scene.add(walkerLight);
 
 // ───────────────────────────────────────── sky, stars, moon ──
 const skyGroup = new THREE.Group();
 scene.add(skyGroup);
-
-const skyMat = new THREE.ShaderMaterial({
-  side: THREE.BackSide,
-  depthWrite: false,
-  fog: false,
-  uniforms: { },
-  vertexShader: `
-    varying vec3 vDir;
-    void main() {
-      vDir = position;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: `
-    varying vec3 vDir;
-    float hash(vec2 p) {
-      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-    }
-    float noise(vec2 p) {
-      vec2 i = floor(p), f = fract(p);
-      f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
-                 mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-    }
-    float fbm(vec2 p) {
-      float v = 0.0, a = 0.5;
-      for (int k = 0; k < 3; k++) { v += a * noise(p); p *= 2.07; a *= 0.5; }
-      return v;
-    }
-    void main() {
-      vec3 dir = normalize(vDir);
-      float h = dir.y;
-      vec3 zenith  = vec3(0.012, 0.016, 0.045);
-      vec3 mid     = vec3(0.055, 0.055, 0.13);
-      vec3 horizon = vec3(0.16, 0.11, 0.22);
-      vec3 col = mix(mid, zenith, smoothstep(0.06, 0.6, h));
-      col = mix(horizon, col, smoothstep(-0.06, 0.14, h));
-      // faint warm haze low on the horizon, like far-off lantern towns
-      col += vec3(0.10, 0.06, 0.02) * exp(-abs(h + 0.02) * 14.0);
-      // the great river of stars: an elongated, tilted band whose light is
-      // broken up by FBM so it clumps and thins like real galactic dust —
-      // warmer in its dense core, cooler along its ragged edges
-      vec3 mwAxis = normalize(vec3(0.62, 0.34, -0.42));
-      float band = abs(dot(dir, mwAxis));
-      float mw = exp(-band * band * 20.0) * smoothstep(0.0, 0.22, h);
-      vec3 along = normalize(cross(mwAxis, vec3(0.0, 1.0, 0.0)));
-      float u = dot(dir, along) * 3.0;
-      float clump = fbm(vec2(u * 1.5, band * 8.0));
-      clump *= clump;
-      float dust = smoothstep(0.15, 0.7, fbm(vec2(u * 2.3 + 5.0, band * 5.0)));
-      float mwI = mw * (0.12 + 0.88 * clump) * (0.45 + 0.55 * dust);
-      col += mix(vec3(0.048, 0.062, 0.11), vec3(0.10, 0.086, 0.10), clump) * mwI * 1.35;
-      // one or two barely-there nebula patches, one warm and one cool
-      float neb = fbm(dir.xz * 2.0 + 11.0) * fbm(dir.xy * 1.6 - 3.0);
-      neb = smoothstep(0.42, 0.82, neb) * smoothstep(0.02, 0.32, h);
-      col += vec3(0.085, 0.028, 0.06) * neb * 0.5;
-      float neb2 = smoothstep(0.55, 0.9, fbm(dir.xz * 1.5 - 21.0)) * smoothstep(0.06, 0.42, h);
-      col += vec3(0.018, 0.05, 0.08) * neb2 * 0.45;
-      // dither, or the long gradients ribbon into visible bands
-      col *= .78;
-      col += (hash(gl_FragCoord.xy) - 0.5) / 1024.0;
-      gl_FragColor = vec4(col, 1.0);
-    }`,
-});
-skyGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 20), skyMat));
 
 // stars — varied in size, brightness and colour temperature, only some
 // of them breathing (a sky where every point pulses in unison reads fake)
@@ -312,7 +234,7 @@ skyGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 20), skyMat));
     pos.set([v.x, v.y, v.z], i * 3);
     phase[i] = Math.random() * Math.PI * 2;
     // a power law: mostly faint pinpricks, a rare few large and brilliant
-    size[i] = 1.3 + Math.pow(Math.random(), 3.4) * 6.2;
+    size[i] = 1.2 + Math.pow(Math.random(), 4) * 2.8;
     bright[i] = 0.38 + Math.pow(Math.random(), 1.7) * 0.95;
     // a minority carry a temperature: warm amber giants, cool blue stars
     const tk = Math.random();
@@ -342,7 +264,7 @@ skyGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 20), skyMat));
         float tw = 1.0 - aTwk + aTwk * (0.5 + 0.5 * sin(uTime * 0.8 + aPhase));
         // atmospheric extinction: stars die toward the horizon, so none
         // speckle the mist line or hang beside the lanterns (dome y in m)
-        vA = aBright * tw * smoothstep(45.0, 170.0, position.y);
+        vA = aBright * tw * smoothstep(130.0, 540.0, position.y);
         vColor = aColor;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         gl_PointSize = aSize;
@@ -357,51 +279,6 @@ skyGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 20), skyMat));
   });
   skyGroup.add(new THREE.Points(g, starMat));
   skyGroup.userData.starMat = starMat;
-}
-
-// moon + halo
-{
-  const moon = new THREE.Mesh(
-    new THREE.CircleGeometry(46, 40),
-    new THREE.MeshBasicMaterial({ color: hotColor(0xf2ecd8, 1.35), fog: false })
-  );
-  const dir = new THREE.Vector3(-0.42, 0.5, -0.75).normalize();
-  moon.position.copy(dir).multiplyScalar(1400);
-  moon.lookAt(0, 0, 0);
-  skyGroup.add(moon);
-
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: makeGlowTexture('#f2ecd8'), transparent: true, opacity: 0.5,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  }));
-  halo.scale.setScalar(340);
-  halo.position.copy(moon.position).multiplyScalar(0.985);
-  skyGroup.add(halo);
-}
-
-// bake the night into an environment map, so gold frames and lantern
-// metal have a sky to reflect — plus a few warm glints standing in for
-// the lanterns along the path
-{
-  const envScene = new THREE.Scene();
-  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), skyMat));
-  const moonBall = new THREE.Mesh(
-    new THREE.SphereGeometry(3.2, 16, 12),
-    new THREE.MeshBasicMaterial({ color: 0xfff6dd })
-  );
-  moonBall.position.set(-0.42, 0.5, -0.75).normalize().multiplyScalar(44);
-  envScene.add(moonBall);
-  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffb45a });
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.4;
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), glintMat);
-    glint.position.set(Math.cos(a) * 30, -1.5 + (i % 3), Math.sin(a) * 30);
-    envScene.add(glint);
-  }
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-  scene.environmentIntensity = 0.38;
-  pmrem.dispose();
 }
 
 function makeGlowTexture(color) {
@@ -434,6 +311,8 @@ function surface(url, { srgb = false, repeat = null } = {}) {
   t.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   return t;
 }
+const mossMap = surface('/assets/mossy-rock.webp', { srgb: true });
+const mossNormal = surface('/assets/mossy-rock-normal.webp');
 const pavingColor = surface('/assets/paving-color.jpg', { srgb: true });
 const pavingNormal = surface('/assets/paving-normal.jpg');
 const pavingAO = surface('/assets/paving-ao.jpg');
@@ -513,7 +392,7 @@ const goldMat = new THREE.MeshStandardMaterial({
 const frameMat = goldMat.clone();
 frameMat.vertexColors = true;
 frameMat.metalness = .78;
-frameMat.envMapIntensity = .8;
+frameMat.envMapIntensity = 1.3;
 const flameMat = new THREE.MeshBasicMaterial({ color: hotColor(COL.flame, 2.2) });
 
 // standing stones darken toward the ground they meet — baked into the
@@ -636,72 +515,6 @@ const grassTuftGeo = (() => {
   return g;
 })();
 
-// ───────────────────────────────────────── the deep distance ──
-// Far islands adrift on the horizon — some carrying a lantern-town
-// spark — so the vista has landmarks instead of empty fog. Built once
-// the rock model has loaded (boot), so they share its silhouette.
-// far shapes must not read as black cardboard cut into the sky: blend
-// each isle toward the horizon haze near its base (where it meets the
-// mist sea) and let only its crown keep a faint silhouette, so the deep
-// distance reads as receding atmospheric layers, not a hard border
-const horizonIsleMat = new THREE.ShaderMaterial({
-  fog: false,
-  uniforms: {
-    uHaze: { value: new THREE.Color(0x171628) },
-    uSil:  { value: new THREE.Color(0x24243e) },
-  },
-  vertexShader: `
-    varying vec3 vWorld;
-    void main() {
-      vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: `
-    varying vec3 vWorld;
-    uniform vec3 uHaze;
-    uniform vec3 uSil;
-    void main() {
-      // skyGroup rides with the camera, so height above the eye is the
-      // reliable cue: bases sink into the haze, crowns lift out of it
-      float rel = vWorld.y - cameraPosition.y;
-      float k = smoothstep(-30.0, 46.0, rel);
-      gl_FragColor = vec4(mix(uHaze, uSil, k), 1.0);
-    }`,
-});
-function buildHorizonIsles() {
-  const isleMat = horizonIsleMat;
-  const isleRand = seededRand(4099);
-  for (let i = 0; i < 10; i++) {
-    const a = isleRand() * Math.PI * 2;
-    const d = 1050 + isleRand() * 320;
-    const proto = rockProtos.length ? rockProtos[i % rockProtos.length] : null;
-    const isle = proto
-      ? new THREE.Mesh(proto.geometry, isleMat)
-      : new THREE.Mesh(rockGeos[i % rockGeos.length], isleMat);
-    const w = 36 + isleRand() * 60, h = 20 + isleRand() * 26;
-    isle.position.set(Math.cos(a) * d, (-0.015 + isleRand() * 0.05) * d, Math.sin(a) * d);
-    if (proto) {
-      isle.scale.set(w / proto.half, h / proto.height, w / proto.half);
-      isle.position.y -= h * 0.4; // origin at the rock's base, not its middle
-    } else {
-      isle.scale.set(w, h, w);
-    }
-    isle.rotation.y = isleRand() * Math.PI * 2;
-    skyGroup.add(isle);
-    if (isleRand() < 0.6) {
-      const spark = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: makeGlowTexture('#ffc46b'), color: hotColor(COL.flame, 1.3),
-        transparent: true, opacity: 0.7,
-        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-      }));
-      spark.scale.setScalar(30);
-      spark.position.copy(isle.position);
-      spark.position.y += h * 0.9;
-      skyGroup.add(spark);
-    }
-  }
-}
-
 // an aurora, breathing slowly over one shoulder of the night
 const auroraMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
@@ -735,8 +548,8 @@ const auroraMat = new THREE.ShaderMaterial({
       float body = smoothstep(0.02, 0.25, vUv.y) * smoothstep(1.0, 0.35, vUv.y);
       // the ribbon must dissolve before its plane runs out
       body *= smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
-      vec3 c = mix(vec3(0.10, 0.62, 0.34), vec3(0.16, 0.30, 0.58), vUv.y * 1.4);
-      float a = curtain * body * 0.42;
+      vec3 c = mix(vec3(0.04, 0.54, 0.69), vec3(0.16, 0.30, 0.58), vUv.y * 1.4);
+      float a = curtain * body * 0.22;
       gl_FragColor = vec4(c * a, a);
     }`,
 });
@@ -813,7 +626,10 @@ function heightFogify(mat) {
         // ~1.0 at the walker's own height, swelling below, thinning above
         float wgSink = mix(2.4, 0.45, smoothstep(-16.0, 8.0, wgFogY - cameraPosition.y));
         float wgFogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * wgSink);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, wgFogFactor);
+        // Objects below the path sink into the blue cloud shadows.
+        vec3 wgHaze = mix(vec3(.10, .095, .275), fogColor,
+          smoothstep(-15., -1., wgFogY - cameraPosition.y));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, wgHaze, wgFogFactor);
       #endif`);
   };
 }
@@ -821,8 +637,8 @@ for (const m of [floorMat, skirtMat, stoneMat, stoneDarkMat, stoneVertMat,
   stoneDarkVertMat, barkMat, goldMat, frameMat, grassMat]) heightFogify(m);
 
 // ──────────────────────────────── the drifting rocks (Poly Haven CC0) ──
-// Scanned boulders serve the horizon and the Blender island load-failure fallback.
-const islandProtos = []; // Blender near/far meshes; horizon retains scanned boulders
+// Scanned boulders provide the Blender island load-failure fallback.
+const islandProtos = []; // Blender near/far meshes
 const rockProtos = [];       // { geometry, material, half, height } — origin on the footprint
 // moss takes the upward faces of the drifting rocks, in patches, the
 // way weather would leave it — blended in the shader by world normal
@@ -892,6 +708,8 @@ async function loadGalleryIslands() {
       geometry.computeBoundingBox();
       if (!materials.has(o.material)) {
         materials.add(o.material);
+        o.material.map = mossMap;
+        o.material.normalMap = mossNormal;
         mossify(o.material);
         heightFogify(o.material);
       }
@@ -909,6 +727,7 @@ async function loadGalleryIslands() {
       islandProtos.push(variant);
     }
   } catch (error) { console.warn('Blender islands unavailable; using scanned rocks.', error); }
+  if (!islandProtos.length) await loadIsleRocks();
 }
 
 // ─────────────────── the mountain pines (procedural, Huangshan style) ──
@@ -1270,6 +1089,7 @@ function makeMountainPine(rand, disposables) {
 }
 
 // ───────────────────────────────────────── Blender-authored gallery props ──
+let garden = null;
 let lanternProto = null;
 let plinthProto = null;
 let frameCornerProto = null;
@@ -1292,6 +1112,8 @@ async function loadGalleryProps() {
         for (const mat of [o.material].flat()) {
           // A kit may share one material across several meshes. Patch its shader once.
           if (foggedMaterials.has(mat)) continue;
+          if (mat.name === 'Honey opal') mat.emissiveIntensity = 4;
+          if (name === 'gallery-plinth') mat.roughness = Math.max(mat.roughness, .66);
           heightFogify(mat);
           foggedMaterials.add(mat);
         }
@@ -1302,11 +1124,12 @@ async function loadGalleryProps() {
       return null;
     }
   };
-  let pavingKit, pineKit;
-  [lanternProto, plinthProto, archProto, waygateProto, pavingKit, pineKit, frameCornerProto] = await Promise.all([
+  let pavingKit, pineKit, gardenKit;
+  [lanternProto, plinthProto, archProto, waygateProto, pavingKit, pineKit, frameCornerProto, gardenKit] = await Promise.all([
     load('keeper-lantern'), load('gallery-plinth'),
-    load('gallery-arch'), load('gallery-waygate'), load('gallery-paving'), load('gallery-pines'), load('gallery-frame-corner'),
+    load('gallery-arch'), load('gallery-waygate'), load('gallery-paving'), load('gallery-pines'), load('gallery-frame-corner'), load('sky-garden'),
   ]);
+  garden = skyGarden(gardenKit, { pathFrame, width: PATH_W, length: SEG_LEN, mossMap, mossNormal, limestoneColor, glowTex });
   if (frameCornerProto) {
     frameCornerProto.updateMatrixWorld(true);
     const part = frameCornerProto.getObjectByProperty('isMesh', true);
@@ -1334,6 +1157,9 @@ async function loadGalleryProps() {
       // Bake Blender's Y-up conversion and remove studio layout offsets once.
       const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
       geometry.center();
+      o.material.roughness = .58;
+      o.material.color.setHex(0xb6bad1);
+      o.material.normalScale.setScalar(.34);
       target.push({ geometry, material: o.material });
       o.geometry.dispose();
     });
@@ -1710,14 +1536,14 @@ function buildSegment(idx) {
     const photo = photos[photoIdx];
 
     pathFrame(sMid, _pos, _tan, _side);
-    const lat = sideSign * (PATH_W / 2 + 1.7);
-    const base = new THREE.Vector3(_pos.x + _side.x * lat, _pos.y - 0.15, _pos.z + _side.z * lat);
+    const lat = sideSign * (PATH_W / 2 + 1.12);
+    const base = new THREE.Vector3(_pos.x + _side.x * lat, _pos.y - .07, _pos.z + _side.z * lat);
 
     const stand = new THREE.Group();
     stand.position.copy(base);
-    // face the middle of the path
+    // Turn each work towards the approaching visitor.
     stand.lookAt(_pos.x, base.y, _pos.z);
-    stand.rotateY((rand() - 0.5) * 0.14);
+    stand.rotateY(sideSign * .59 + (rand() - .5) * .14);
 
     if (plinthProto) {
       stand.add(plinthProto.clone(true));
@@ -1740,7 +1566,6 @@ function buildSegment(idx) {
 
     // frame + photo plane (rescaled to true aspect once loaded)
     const frameGroup = new THREE.Group();
-    frameGroup.position.y = 2.55;
     frameGroup.rotation.x = -0.03;
     stand.add(frameGroup);
 
@@ -1788,9 +1613,11 @@ function buildSegment(idx) {
     seg.disposables.push(glow.geometry, glow.material);
 
     const applyAspect = (w, h) => {
-      const maxW = 3.3, maxH = 2.5;
+      const maxW = 3.08, maxH = 2.26;
       const k = Math.min(maxW / w, maxH / h);
       const W = w * k, H = h * k;
+      // Leave the same reveal above the plaque for any aspect ratio.
+      frameGroup.position.y = 1.59 + H / 2;
       photoMesh.scale.set(W, H, 1);
       if (corners) {
         const rotation = new THREE.Quaternion(), position = new THREE.Vector3();
@@ -1820,11 +1647,15 @@ function buildSegment(idx) {
       photoMat.needsUpdate = true;
       applyAspect(tex.image.width, tex.image.height);
       photoMesh.userData.dims = `${tex.image.width} × ${tex.image.height}`;
+      if (photoMesh === inspected) {
+        fitPhoto(photoMesh);
+        plateMeta.textContent = photoMesh.userData.dims + ' px';
+      }
     }).catch(() => {});
 
     // brass plaque with the photograph's name
     const plaque = makePlaque(photo.name);
-    plaque.position.set(0, 1.32, 0.12);
+    plaque.position.set(0, 1.34, .37);
     stand.add(plaque);
     seg.disposables.push(plaque.geometry, plaque.material, plaque.material.map);
 
@@ -1836,7 +1667,7 @@ function buildSegment(idx) {
       x: base.x - _side.x * sideSign * 1.4,
       y: base.y + 1.7,
       z: base.z - _side.z * sideSign * 1.4,
-      i: 11, phase: rand() * 9,
+      i: 10, phase: rand() * 9,
     });
     group.add(stand);
   }
@@ -1844,7 +1675,7 @@ function buildSegment(idx) {
   // — lantern on the opposite side —
   {
     const sideSign = idx % 2 === 0 ? -1 : 1;
-    const s = s0 + SEG_LEN * (0.3 + rand() * 0.4);
+    const s = s0 + SEG_LEN * (.32 + rand() * .12);
     pathFrame(s, _pos, _tan, _side);
     const lat = sideSign * (PATH_W / 2 - 0.15);
     const lantern = new THREE.Group();
@@ -1872,12 +1703,11 @@ function buildSegment(idx) {
     }
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, color: hotColor(COL.flame, 1.7), transparent: true,
-      // bloom picks up the 1.7x flame now; halve the sprite halo on the
-      // default pipeline. LOW_FX keeps the full sprite as its only glow.
-      opacity: LOW_FX ? 0.75 : 0.38,
+      // Low quality relies on this halo in place of bloom.
+      opacity: LOW_FX ? .58 : .32,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    glow.scale.setScalar(LOW_FX ? 2.0 : 1.6);
+    glow.scale.setScalar(2.8);
     glow.position.set(headX, headY, 0);
     lantern.add(glow);
     seg.disposables.push(glow.material);
@@ -1896,8 +1726,10 @@ function buildSegment(idx) {
   // — a waygate where a wing begins; a plain stone arch elsewhere —
   const gateWing = waygateWing(idx, photos.length, wings);
   if (gateWing) {
-    const s = s0 + 1.4;
+    const s = idx === 0 ? 0 : s0 + 1.4;
     pathFrame(s, _pos, _tan, _side);
+    // Keep the gate upright. A pitched lintel buries one of its two labels.
+    _tan.setY(0).normalize();
     // right-handed basis (side × up = -tan): setFromRotationMatrix expects a
     // pure rotation — a left-handed basis mirrors the geometry and the name
     // plates end up backface-culled
@@ -1954,13 +1786,15 @@ function buildSegment(idx) {
       if (face > 0) plate.rotateY(Math.PI);
       group.add(plate);
     }
-  } else if (idx % 6 === 3) {
+  } else if (idx % 4 === 2) {
     // stand the arch at the segment's start, well clear of the photo
     // plate that always occupies the midpoint
     const s = s0 + 1.6;
     pathFrame(s, _pos, _tan, _side);
+    _tan.setY(0).normalize();
     if (archProto) {
       const model = archProto.clone(true);
+      if (garden) model.add(garden.arch());
       model.position.copy(_pos);
       _m.makeBasis(_side.clone(), new THREE.Vector3(0, 1, 0), _tan.clone().multiplyScalar(-1));
       model.quaternion.setFromRotationMatrix(_m);
@@ -1993,13 +1827,15 @@ function buildSegment(idx) {
   // — floating islands adrift around the path —
   // Layered Blender limestone, with scanned rocks and jittered shards as fallbacks.
   {
-    const n = 2 + Math.floor(rand() * 3);
+    const n = idx === 0 ? 0 : 1 + Math.floor(rand() * 2);
     for (let j = 0; j < n; j++) {
       const s = s0 + rand() * SEG_LEN;
       pathFrame(s, _pos, _tan, _side);
-      const lat = (rand() < 0.5 ? -1 : 1) * (9 + rand() * 26);
-      const y = _pos.y + (rand() - 0.35) * 16 - 4;
+      const lat = (rand() < 0.5 ? -1 : 1) * (13 + rand() * 30);
+      const y = _pos.y + (rand() - .58) * 24 - 5;
       const phase = rand() * 9;
+      // Keep the brightest part of the cloud deck clear.
+      if (y < _pos.y - 13) continue;
       let rock, topY, footR;
       if (islandProtos.length || rockProtos.length) {
         const choices = islandProtos.length ? islandProtos : rockProtos;
@@ -2014,10 +1850,10 @@ function buildSegment(idx) {
             rock.addLevel(mesh, distance, .15);
           }
         } else rock = new THREE.Mesh(proto.geometry, proto.material);
-        const k = (1.6 + rand() * 3.2) / proto.half;
+        const k = (1.3 + rand() * 2.7) / proto.half;
         rock.scale.set(
           k * (0.8 + rand() * 0.5),
-          k * (0.7 + rand() * 0.55),
+          k * (1.1 + rand() * .7),
           k * (0.8 + rand() * 0.5));
         rock.rotation.y = rand() * Math.PI * 2; // yaw only — the weathered top stays up
         topY = proto.height * rock.scale.y;
@@ -2096,6 +1932,7 @@ function buildSegment(idx) {
     }
   }
 
+  garden?.place(seg);
   scene.add(group);
   segments.set(idx, seg);
 }
@@ -2191,7 +2028,7 @@ function makePlaque(name) {
   let px = 40;
   do { g.font = `italic ${px}px Georgia, serif`; px -= 2; }
   while (px > 18 && g.measureText(label).width > 470);
-  g.fillText(label, 256, 50);
+  g.fillText(label, 256, 50, 470);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.Mesh(
@@ -2232,7 +2069,7 @@ function updateSegments(playerS) {
 }
 
 // ───────────────────────────────────────── fireflies ──
-const FIREFLIES = 140;
+const FIREFLIES = 300;
 const ffGeo = new THREE.BufferGeometry();
 const ffPos = new Float32Array(FIREFLIES * 3);
 const ffPhase = new Float32Array(FIREFLIES);
@@ -2255,16 +2092,16 @@ const ffMat = new THREE.ShaderMaterial({
       // fireflies belong to the near path: they carry no fog, so without
       // this fade they read as crisp specks floating over the distant mist
       vA = (0.25 + 0.75 * pow(0.5 + 0.5 * sin(uTime * 1.7 + aPhase), 2.0))
-        * smoothstep(55.0, 24.0, -mv.z);
-      gl_PointSize = 90.0 * vA / max(1.0, -mv.z);
+        * smoothstep(55.0, 24.0, -mv.z) * smoothstep(1., 3., -mv.z);
+      gl_PointSize = min(38., 290.0 * vA / max(1.0, -mv.z));
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
     varying float vA;
     void main() {
       float d = length(gl_PointCoord - 0.5);
-      float a = smoothstep(0.5, 0.05, d) * vA;
-      gl_FragColor = vec4(1.0, 0.82, 0.42, a);
+      float a = (.24 * exp(-d * 8.) + smoothstep(.115, .03, d)) * vA;
+      gl_FragColor = vec4(2.5, 1.3, .28, a);
     }`,
 });
 scene.add(new THREE.Points(ffGeo, ffMat));
@@ -2290,12 +2127,11 @@ function updateFireflies(playerS, t) {
 // A small pool of real point lights visits the nearest lantern flames,
 // so the path is lit by its own lanterns and not only the walker's glow.
 const lampPool = [];
-if (!LOW_FX) {
-  for (let i = 0; i < 6; i++) {
+{
+  for (let i = 0; i < (LOW_FX ? 4 : 6); i++) {
     const l = new THREE.PointLight(COL.flame, 0, 15, 2);
-    // the two lights that visit the nearest flames burn hard enough to
-    // throw true shadows; the rest of the pool stays cheap
-    if (i < 2) {
+    // Reserve one shadow cube for the nearest practical light.
+    if (!LOW_FX && i === 0) {
       l.castShadow = true;
       l.shadow.mapSize.set(1024, 1024);
       l.shadow.camera.near = 0.3;
@@ -2320,9 +2156,9 @@ function updateLamps(t) {
     const light = lampPool[i];
     if (!_lampsByDist[i]) { light.intensity = 0; continue; }
     const lamp = _lampsByDist[i][1];
-    const base = lamp.i ?? 9;
+    const base = lamp.i ?? 32;
     light.position.set(lamp.x, lamp.y, lamp.z);
-    light.intensity = base + base * 0.26 * Math.sin(t * 7 + lamp.phase) * Math.sin(t * 3.1 + lamp.phase * 2);
+    light.intensity = base + base * 0.09 * Math.sin(t * 7 + lamp.phase) * Math.sin(t * 3.1 + lamp.phase * 2);
   }
 }
 
@@ -2388,8 +2224,8 @@ function makeMistMat({ scale, speed, opacity, seed }) {
         float e = 0.55;
         vec2 grad = vec2(fbm(pw + vec2(e, 0.0)) - big, fbm(pw + vec2(0.0, e)) - big);
         float toMoon = clamp(dot(normalize(grad + 1e-4), uMoon) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 trough = vec3(0.05, 0.062, 0.115);
-        vec3 crest  = vec3(0.20, 0.235, 0.33);
+        vec3 trough = vec3(0.09, 0.12, 0.32);
+        vec3 crest  = vec3(0.43, 0.56, 0.93);
         vec3 col = mix(trough, crest, m);
         // moon-facing crests catch a cool highlight; troughs stay in shade
         col += vec3(0.10, 0.13, 0.185) * toMoon * m;
@@ -2403,14 +2239,14 @@ function makeMistMat({ scale, speed, opacity, seed }) {
 let mist = null;
 if (!LOW_FX) {
   // the near sea: broad moonlit billows just below the deck
-  const nearMat = makeMistMat({ scale: 0.010, speed: 0.011, opacity: 0.8, seed: 0.0 });
+  const nearMat = makeMistMat({ scale: 0.010, speed: 0.011, opacity: 0.22, seed: 0.0 });
   mist = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100), nearMat);
   mist.rotation.x = -Math.PI / 2;
   mist.renderOrder = -2;
   scene.add(mist);
   mistLayers.push({ mesh: mist, mat: nearMat, drop: 18 });
   // a fainter, slower deep layer for parallax
-  const farMat = makeMistMat({ scale: 0.006, speed: 0.006, opacity: 0.42, seed: 0.06 });
+  const farMat = makeMistMat({ scale: 0.006, speed: 0.006, opacity: 0.14, seed: 0.06 });
   const mistFar = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), farMat);
   mistFar.rotation.x = -Math.PI / 2;
   mistFar.renderOrder = -3;
@@ -2561,11 +2397,11 @@ function hoverWispByPlate(dt, t) {
 }
 
 // ───────────────────────────────────────── player & controls ──
-const player = { s: 4, lat: 0, yaw: 0, pitch: 0, glide: 0 };
+const player = { s: 2, lat: 0, yaw: 0, pitch: .075, glide: 0 };
 // face along the path on arrival
 function faceAlongPath() {
   const p = new THREE.Vector3(), t = new THREE.Vector3(), sd = new THREE.Vector3();
-  pathFrame(player.s, p, t, sd);
+  pathFrame(player.s + 5.1, p, t, sd);
   player.yaw = Math.atan2(-t.x, -t.z);
 }
 faceAlongPath();
@@ -2581,6 +2417,11 @@ const veil = document.getElementById('veil');
 const veilStatus = document.getElementById('veil-status');
 const veilHint = document.getElementById('veil-hint');
 const enterBtn = document.getElementById('enter-btn');
+const guidedBtn = document.getElementById('guided-btn');
+const controls = document.getElementById('controls');
+const fullscreenBtn = document.getElementById('fullscreen-btn');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let entrance = 1;
 const hud = document.getElementById('hud');
 const hudCount = document.getElementById('hud-count');
 const crosshair = document.getElementById('crosshair');
@@ -2598,9 +2439,13 @@ const plateNumber = document.getElementById('plate-number');
 const plateMeta = document.getElementById('plate-meta');
 
 addEventListener('keydown', (e) => {
-  if (e.repeat) return;
+  if (e.repeat || controls.open) return;
+  if (hud.hidden) {
+    if (e.code === 'Enter' && e.target === document.body && !enterBtn.hidden) enterGallery();
+    return;
+  }
   keys.add(e.code);
-  if (e.code === 'KeyH') hintPill.classList.toggle('faded');
+  if (e.code === 'KeyH' && !mapOpen) hintPill.classList.toggle('faded');
   if (e.code === 'KeyM') {
     mapOpen ? closeMap() : openMap();
     return;
@@ -2618,17 +2463,42 @@ addEventListener('keydown', (e) => {
     if (mode === 'walk' && hovered) beholdPlate(hovered);
     else if (mode === 'inspect') returnToPath();
   }
-  if (e.code === 'Escape' && mode === 'inspect') returnToPath();
+  if (e.code === 'Escape') returnToPath();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); player.glide = 0; });
 
-canvas.addEventListener('click', () => {
+function lockView() {
+  // Touch screens and some embedded views have no pointer lock.
+  canvas.requestPointerLock?.()?.catch(() => {});
+}
+function plateAt(x, y) {
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera({ x: x / innerWidth * 2 - 1, y: 1 - y / innerHeight * 2 }, camera);
+  return raycaster.intersectObjects(photoMeshes.map(p => p.mesh), false)[0]?.object;
+}
+canvas.addEventListener('click', e => {
   if (tour.active) { tourStop(); return; }
-  if (mode === 'walk' && locked && hovered) beholdPlate(hovered);
-  else if (mode === 'walk' && !locked) canvas.requestPointerLock();
-  else if (mode === 'inspect') returnToPath();
+  if (mode === 'inspect') { returnToPath(); return; }
+  if (mode !== 'walk') return;
+  const photo = locked ? plateAt(innerWidth / 2, innerHeight / 2) : plateAt(e.clientX, e.clientY);
+  if (photo) beholdPlate(photo);
+  else if (!locked && e.pointerType !== 'touch') lockView();
 });
+let touch = null;
+canvas.addEventListener('touchstart', e => {
+  if (tour.active) tourStop();
+  const { clientX: x, clientY: y } = e.touches[0];
+  touch = { x, y };
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+  if (!touch || mode !== 'walk') return;
+  e.preventDefault();
+  const { clientX: x, clientY: y } = e.touches[0];
+  player.yaw += (x - touch.x) * .004;
+  player.glide = THREE.MathUtils.clamp(player.glide + (touch.y - y)*.055, -16, 26);
+  touch = { x, y };
+}, { passive: false });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
 });
@@ -2644,10 +2514,31 @@ addEventListener('wheel', (e) => {
   player.glide = THREE.MathUtils.clamp(player.glide + e.deltaY * 0.014, -16, 26);
 }, { passive: true });
 
-document.getElementById('plate-return').addEventListener('click', returnToPath);
+document.getElementById('plate-return').addEventListener('click', () => {
+  if (tour.active) tourStop();
+  else returnToPath();
+});
+document.getElementById('controls-btn').onclick = () => controls.showModal();
+document.getElementById('tour-btn').onclick = tourStart;
+document.getElementById('map-btn').onclick = openMap;
+document.getElementById('close-map').onclick = closeMap;
+document.getElementById('hints-btn').onclick = () => hintPill.classList.toggle('faded');
+tourBadge.onclick = tourStop;
+fullscreenBtn.hidden = !document.fullscreenEnabled;
+fullscreenBtn.onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+};
+document.addEventListener('fullscreenchange', () => {
+  fullscreenBtn.querySelector('span').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+});
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
+  camera.fov = viewAngle();
   camera.updateProjectionMatrix();
+  if (inspected) fitPhoto(inspected);
+  renderer.setPixelRatio(pixelRatio());
+  composer?.setPixelRatio(pixelRatio());
   renderer.setSize(innerWidth, innerHeight);
   composer?.setSize(innerWidth, innerHeight);
 });
@@ -2692,6 +2583,8 @@ function openMap() {
   keys.clear();
   mapOpen = true;
   wayMap.hidden = false;
+  hud.inert = panel.inert = true;
+  document.getElementById('close-map').focus();
   document.exitPointerLock?.();
   // mark where the walker stands
   for (const btn of wayList.querySelectorAll('button')) {
@@ -2701,22 +2594,25 @@ function openMap() {
 function closeMap() {
   mapOpen = false;
   wayMap.hidden = true;
+  hud.inert = panel.inert = false;
 }
 
 function teleportToWing(wing) {
   const idx = segForPlateAhead(player.s, wing.start, photos.length, SEG_LEN, 6);
-  teleportTo(Math.max(2, idx * SEG_LEN - 4));
+  // Leave room above the lintel to read the inscription even on an uphill bend.
+  teleportTo(Math.max(2, idx * SEG_LEN - 7));
 }
 async function teleportTo(s) {
   closeMap();
   fadeEl.classList.add('dark');
   await new Promise((r) => setTimeout(r, 380));
   mode = 'walk';
+  inspected = null;
   panel.hidden = true;
   player.s = Math.max(2, s);
   player.lat = 0;
   player.glide = 0;
-  player.pitch = 0;
+  player.pitch = .075;
   faceAlongPath();
   updateSegments(player.s);
   fadeEl.classList.remove('dark');
@@ -2735,46 +2631,55 @@ function updateWing() {
 }
 
 // ───────────────────────────────────────── beholding a plate ──
-// Depth-of-field for the inspect view was evaluated and deferred: three's
-// BokehPass re-renders the whole scene through its own depth material, so
-// it cannot compose with this pipeline's GTAO + bloom HDR passes without
-// either discarding them or paying for a second full scene render — a
-// poor trade against the 60fps-on-integrated-GPU target. A screen-space
-// DOF would need a depth texture the composer doesn't expose after GTAO.
-// The gold frame's own glow and the dimmed, distant backdrop already give
-// the beheld plate ample separation, so the grade ships without DOF.
+let inspected = null;
 const flyFrom = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
 const flyTo = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
 let flyT = 0;
 
+// Refit on rotation or late image decode without restarting the flight.
+function fitPhoto(mesh) {
+  const center = new THREE.Vector3();
+  mesh.getWorldPosition(center);
+  const normal = new THREE.Vector3(0, 0, 1)
+    .applyQuaternion(mesh.getWorldQuaternion(new THREE.Quaternion()));
+  const heightFraction = innerHeight < 550 ? .54 : .63;
+  const size = Math.max((mesh.scale.x + .34) / (camera.aspect * .85),
+    (mesh.scale.y + .34) / heightFraction);
+  const dist = size / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  flyTo.pos.copy(center).addScaledVector(normal, dist);
+  _m.lookAt(flyTo.pos, center, new THREE.Vector3(0, 1, 0));
+  flyTo.quat.setFromRotationMatrix(_m);
+  flyTo.pos.y -= size * .072;
+
+  if (mode === 'inspect') {
+    camera.position.copy(flyTo.pos);
+    camera.quaternion.copy(flyTo.quat);
+  }
+}
+
 function beholdPlate(mesh) {
   player.glide = 0;
   mode = 'flying';
+  entrance = 0;
   flyT = 0;
   document.exitPointerLock?.();
 
   flyFrom.pos.copy(camera.position);
   flyFrom.quat.copy(camera.quaternion);
 
-  const center = new THREE.Vector3();
-  mesh.getWorldPosition(center);
-  const normal = new THREE.Vector3(0, 0, 1)
-    .applyQuaternion(mesh.getWorldQuaternion(new THREE.Quaternion()));
-  const size = Math.max(mesh.scale.x / camera.aspect, mesh.scale.y);
-  const dist = (size / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))) * 1.5 + 0.6;
-  flyTo.pos.copy(center).addScaledVector(normal, dist);
-  _m.lookAt(flyTo.pos, center, new THREE.Vector3(0, 1, 0));
-  flyTo.quat.setFromRotationMatrix(_m);
-
+  inspected = mesh;
+  fitPhoto(mesh);
   const photo = mesh.userData.photo;
-  plateName.textContent = photo.name.replace(/[-_]+/g, ' ');
-  if (wings.length > 1) {
+  plateName.textContent = photo.artist ? photo.name : photo.name.replace(/[-_]+/g, ' ');
+  if (photo.artist) {
+    plateKicker.textContent = `${photo.artist} · ${photo.year}`;
+  } else if (wings.length > 1) {
     const wing = wingOfPlate(wings, mesh.userData.plate);
     plateKicker.textContent = `From the wing of ${wingDisplay(wing.name)}`;
   } else {
     plateKicker.textContent = 'From the collection';
   }
-  plateNumber.textContent = `Plate ${romanize(mesh.userData.plate + 1)} · of ${romanize(photos.length)}`;
+  plateNumber.textContent = `Plate ${romanize(mesh.userData.plate + 1)} of ${romanize(photos.length)}`;
   plateMeta.textContent = mesh.userData.dims ? `${mesh.userData.dims} px` : '';
 }
 
@@ -2789,6 +2694,7 @@ function settleBeholdForCapture() {
 
 function returnToPath() {
   if (mode !== 'inspect' && mode !== 'flying') return;
+  inspected = null;
   mode = 'returning';
   flyT = 0;
   panel.hidden = true;
@@ -2804,11 +2710,13 @@ const raycaster = new THREE.Raycaster();
 raycaster.far = 30;
 function updateHover() {
   hovered = null;
-  if (mode !== 'walk') { crosshair.classList.remove('hot'); gazeLabel.hidden = true; return; }
-  raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-  const hits = raycaster.intersectObjects(photoMeshes.map((p) => p.mesh), false);
-  if (hits.length) {
-    hovered = hits[0].object;
+  if (mode !== 'walk' || mapOpen || hud.hidden || tour.active) {
+    crosshair.classList.remove('hot');
+    gazeLabel.hidden = true;
+    return;
+  }
+  hovered = plateAt(innerWidth / 2, innerHeight / 2);
+  if (hovered) {
     crosshair.classList.add('hot');
     gazeLabel.textContent = hovered.userData.photo.name.replace(/[-_]+/g, ' ');
     gazeLabel.hidden = false;
@@ -2831,7 +2739,7 @@ function computeWalkPose(dt) {
 
   pathFrame(player.s, _pos, _tan, _side);
   const canMove = mode === 'walk' && !mapOpen && !tour.active && !hud.hidden;
-  if (canMove && moving && locked) {
+  if (canMove && moving) {
     // world-space wish direction from yaw
     const wish = new THREE.Vector3(
       -Math.sin(player.yaw) * fwd + Math.cos(player.yaw) * strafe,
@@ -2846,12 +2754,18 @@ function computeWalkPose(dt) {
     bobT += dt * (sprint > 1 ? 11 : 8);
   }
 
-  // scroll glide with decay
-  if (canMove) player.s = Math.max(2, player.s + player.glide * dt);
-  player.glide *= Math.exp(-dt * 1.6);
+  // Scrolling follows the bend, preserving the angle the visitor looked off to the side.
+  if (canMove && player.glide) {
+    pathFrame(player.s + 5.1, _pos, _tan, _side);
+    const heading = Math.atan2(-_tan.x, -_tan.z);
+    player.s = Math.max(2, player.s + player.glide * dt);
+    pathFrame(player.s + 5.1, _pos, _tan, _side);
+    player.yaw += Math.atan2(-_tan.x, -_tan.z) - heading;
+  }
+  player.glide = Math.abs(player.glide) < .01 ? 0 : player.glide * Math.exp(-dt * 1.6);
 
   pathFrame(player.s, _pos, _tan, _side);
-  const bob = Math.sin(bobT) * 0.045;
+  const bob = reducedMotion.matches ? 0 : Math.sin(bobT) * 0.045;
   walkPos.set(
     _pos.x + _side.x * player.lat,
     _pos.y + EYE + bob,
@@ -2864,8 +2778,11 @@ function computeWalkPose(dt) {
 // ───────────────────────────────────────── boot ──
 async function boot() {
   try {
-    const [res] = await Promise.all([fetch('/api/photos'), loadGalleryProps(), loadIsleRocks(), loadGalleryIslands()]);
-    buildHorizonIsles();
+    const [res] = await Promise.all([
+      fetch(query.has('demo') ? '/api/photos?demo' : '/api/photos'), loadGalleryProps(), loadGalleryIslands(),
+      buildSky(skyGroup, scene, renderer),
+    ]);
+
     const data = await res.json();
     photos = data.photos;
     wings = data.wings || [];
@@ -2878,11 +2795,13 @@ async function boot() {
         `gallery at your own photographs:<br><code>npm start -- ~/Pictures/landscapes</code>`;
       veilHint.hidden = false;
     } else {
-      veilStatus.textContent =
-        `${photos.length} photograph${photos.length === 1 ? '' : 's'} await along the path.`;
-      hudCount.textContent = `· ${photos.length} plates`;
+      const count = photos[0].artist
+        ? `${photos[0].artist} · ${photos.length} paintings`
+        : `${photos.length} photograph${photos.length === 1 ? '' : 's'}`;
+      veilStatus.textContent = count;
+      hudCount.textContent = count;
     }
-    enterBtn.hidden = false;
+
     // dev/preview: ?auto skips the veil, ?s=120 starts partway down the path
     if (query.has('s')) {
       const start = Number(query.get('s'));
@@ -2891,7 +2810,18 @@ async function boot() {
     }
     const yaw = Number(query.get('yaw'));
     if (Number.isFinite(yaw)) player.yaw += THREE.MathUtils.degToRad(yaw);
+    // Start the nearest photographs before the first expensive scene render.
+    updateSegments(player.s);
+    const first = Math.floor(player.s / SEG_LEN);
+    const initialPhotos = [...segments.values()]
+      .filter(seg => Math.abs(seg.idx - first) <= 1)
+      .flatMap(seg => seg.photoSrcs.map(src => texCache.get(src).promise));
+    await Promise.race([Promise.allSettled(initialPhotos), new Promise(r => setTimeout(r, 1500))]);
+    enterBtn.hidden = false;
+    guidedBtn.hidden = !photos.length;
+    document.getElementById('tour-btn').hidden = !photos.length;
     if (query.has('auto')) {
+      entrance = 0;
       veil.style.display = 'none';
       hud.hidden = false;
     }
@@ -2908,15 +2838,20 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-enterBtn.addEventListener('click', () => {
+function enterGallery(guided = false) {
   veil.classList.add('gone');
+  veil.inert = true;
   hud.hidden = false;
-  canvas.requestPointerLock();
-  setTimeout(() => hintPill.classList.add('faded'), 9000);
-});
+  if (guided) pendingTour = true;
+  else if (matchMedia('(pointer: fine)').matches) lockView();
+}
+enterBtn.onclick = () => enterGallery();
+guidedBtn.onclick = () => enterGallery(true);
 
 // ───────────────────────────────────────── main loop ──
-const clock = new THREE.Clock();
+let lastFrame = 0;
+let lastRender = 0;
+let frameFence = null;
 let hoverTick = 0;
 
 // dev hook: lets tooling read the walker's state
@@ -2933,32 +2868,53 @@ window.__winding = () => ({
   fx: !LOW_FX,
 });
 
-function animate() {
+function animate(now = 0) {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.elapsedTime;
+  if (!worldReady) return;
+  const dt = Math.min((now - lastFrame) / 1000, .05);
+  lastFrame = now;
+  const t = reducedMotion.matches ? 0 : now / 1000;
 
   tourUpdate(dt, t);
+  crosshair.hidden = mode !== 'walk' || tour.active;
   computeWalkPose(dt);
 
   if (mode === 'walk') {
+    if (!hud.hidden) entrance = reducedMotion.matches ? 0 : Math.max(0, entrance - dt / 1.5);
+    if (entrance > 0) {
+      const k = ease(entrance);
+      pathFrame(player.s, _pos, _tan, _side);
+      walkPos.addScaledVector(_tan, -1.65*k);
+      walkPos.addScaledVector(_side, -1.03*k);
+      walkPos.y += 1.46*k;
+      const portrait = THREE.MathUtils.smoothstep(1.12 - camera.aspect, 0, .6);
+      const yaw = player.yaw + (.015 + .18*portrait)*k;
+      walkQuat.setFromEuler(_e.set(THREE.MathUtils.lerp(player.pitch, .095, k), yaw, 0));
+    }
     camera.position.copy(walkPos);
     camera.quaternion.copy(walkQuat);
   } else if (mode === 'flying') {
-    flyT = Math.min(1, flyT + dt / 1.15);
+    flyT = Math.min(1, flyT + (reducedMotion.matches ? 1 : dt / 1.15));
     const k = ease(flyT);
     camera.position.lerpVectors(flyFrom.pos, flyTo.pos, k);
     camera.quaternion.slerpQuaternions(flyFrom.quat, flyTo.quat, k);
     if (flyT >= 1) { mode = 'inspect'; panel.hidden = false; }
   } else if (mode === 'returning') {
-    flyT = Math.min(1, flyT + dt / 0.9);
+    flyT = Math.min(1, flyT + (reducedMotion.matches ? 1 : dt / 0.9));
     const k = ease(flyT);
     camera.position.lerpVectors(flyFrom.pos, walkPos, k);
     camera.quaternion.slerpQuaternions(flyFrom.quat, walkQuat, k);
     if (flyT >= 1) mode = 'walk';
   }
 
-  if (worldReady) updateSegments(player.s);
+  // Fit both sides of the path while the title is up on a narrow screen.
+  const zoom = mode === 'walk' ? 1 - ease(entrance) * .22 *
+    THREE.MathUtils.smoothstep(.88 - camera.aspect, 0, .45) : 1;
+  if (camera.zoom !== zoom) {
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+  }
+  updateSegments(player.s);
   if (pendingTour && photoMeshes.length && hud.hidden === false) {
     pendingTour = false;
     tourStart();
@@ -2971,7 +2927,7 @@ function animate() {
       }
     }
   }
-  if (pendingBehold && photoMeshes.length) {
+  if (pendingBehold && photoMeshes.length && !hud.hidden) {
     pendingBehold = false;
     const near = photoMeshes
       .map((p) => p.mesh)
@@ -2981,10 +2937,20 @@ function animate() {
     beholdPlate(near);
     if (CAPTURE_MODE === 'inspect') settleBeholdForCapture();
   }
+  // Keep input and tour time moving on slow GPUs, without queuing stale
+  // frames. A zero timeout polls the fence and never waits for the GPU.
+  if (frameFence) {
+    if (gl.clientWaitSync(frameFence, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+    gl.deleteSync(frameFence);
+    frameFence = null;
+  }
+  if (hud.hidden && now - lastRender < 1000 / 30) return;
+  lastRender = now;
   updateFireflies(player.s, t);
 
   // bobbing rocks & flickering lantern glows
   for (const seg of segments.values()) {
+    if (seg.meadow) seg.meadow.visible = seg.center.distanceToSquared(camera.position) < 32 ** 2;
     for (const b of seg.bobbers) {
       if (b.amp > 0) b.obj.position.y = b.base + Math.sin(t * 0.5 + b.phase) * b.amp;
       if (b.flick) b.flick.opacity = b.opacity * (1 + 0.12 * Math.sin(t * 7 + b.phase) * Math.sin(t * 3.1 + b.phase * 2));
@@ -2994,15 +2960,16 @@ function animate() {
   // walker's lantern-light drifts just ahead, flickering gently
   pathFrame(player.s + 3, _pos, _tan, _side);
   walkerLight.position.set(_pos.x, _pos.y + 2.4, _pos.z);
-  walkerLight.intensity = 12 + Math.sin(t * 9.3) * .6 + Math.sin(t * 23.7) * .3;
+  walkerLight.intensity = 2.5 + Math.sin(t * 4.3) * .12;
 
-  // the moon's shadow frustum travels with the walker
+  // The moon’s shadow frustum travels with the walker.
   if (moonLight.castShadow) {
     moonLight.position.copy(walkPos).addScaledVector(MOON_DIR, 120);
     moonLight.target.position.copy(walkPos);
   }
   updateLamps(t);
   updateMistWisps(t);
+  garden?.update(t);
   for (const layer of mistLayers) {
     layer.mesh.position.set(camera.position.x, camera.position.y - layer.drop, camera.position.z);
     layer.mat.uniforms.uTime.value = t;
@@ -3018,6 +2985,7 @@ function animate() {
 
   if (composer) composer.render();
   else renderer.render(scene, camera);
+  frameFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 }
 
 boot();

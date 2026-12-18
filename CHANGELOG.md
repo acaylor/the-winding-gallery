@@ -10,6 +10,21 @@ whatever stands in **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+
+- A Blender observatory, star dial, illuminated arch inlays, footlights and
+  bellflowers, with waterfalls and drifting paper lanterns.
+- Six Claude Monet paintings for fresh installs without a `photos/` folder.
+  Use `?demo` to visit this exhibition from any collection.
+- Touch navigation, fullscreen and a guided tour button at the entrance.
+
+### Changed
+
+- Reframed the entrance and walk around rolling bends, a cloud panorama,
+  a mapped Moon and warm lantern light in both quality modes.
+- Turned the frames toward approaching visitors and moved captions below
+  the art. Close-ups refit when the screen rotates.
+
 ## [0.7.0] - 2026-10-06
 
 ### Changed

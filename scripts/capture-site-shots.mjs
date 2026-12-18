@@ -30,7 +30,7 @@ const ONLY_SHOT = arg('shot', '');
 const SETTLE = Number(arg('settle', 9000));
 
 // the wings demo tree: the 8 sample plates split into three wings, so
-// the waygate and map shots have wings to show. `?auto&s=44.5` lands at
+// the waygate and map shots have wings to show. `?auto&s=41` lands at
 // the FELLS waygate with this split — the site caption names it.
 const WINGS = {
   coast: ['aurora-over-the-frozen-firth', 'moonrise-over-still-water',
@@ -43,17 +43,17 @@ const WINGS = {
 // every screenshot the README and site show. Viewpoints are load-bearing:
 // docs/index.html captions name the beheld plate and the waygate's wing.
 const SHOTS = [
-  { name: 'the-path', q: '?auto&s=140' },
-  { name: 'hero-far', q: '?auto&s=90&yaw=35' },
-  { name: 'vista', q: '?auto&s=120&yaw=50' },
-  { name: 'lantern', q: '?auto&s=40&yaw=35' },
+  { name: 'the-path', q: '?demo&auto&s=10' },
+  { name: 'hero-far', q: '?demo&auto' },
+  { name: 'vista', q: '?demo&auto&s=24' },
+  { name: 'lantern', q: '?auto&s=2&yaw=35' },
   { name: 'plate-amber', q: '?auto&s=5&yaw=-40' },
   { name: 'plate-aurora', q: '?auto&s=21.5&yaw=42' },
   // behold/tour play out in real time: wait until the view is beholding
   { name: 'behold', q: '?auto&s=24&behold&capture=inspect', mode: 'inspect', settle: 4000 },
   { name: 'keepers-tour', q: '?auto&tour&capture=tour', mode: 'inspect', settle: 2500 },
-  { name: 'veil', q: '' },
-  { name: 'waygate', q: '?auto&s=44.5', wings: true },
+  { name: 'veil', q: '?demo' },
+  { name: 'waygate', q: '?auto&s=41', wings: true },
   { name: 'wayfarers-map', q: '?auto&s=90&yaw=35', wings: true, key: 'KeyM' },
 ];
 const selectedShots = ONLY_SHOT

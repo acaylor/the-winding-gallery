@@ -1,7 +1,8 @@
 # Asset provenance
 
-Third-party bundled assets are **CC0 1.0** (public domain) — no attribution required,
-but gratefully given:
+The app serves all art, models, textures and type locally. The project license
+covers the original code and Blender models. See the credits and terms below
+for third-party material.
 
 | Asset | Source | License |
 | --- | --- | --- |
@@ -12,6 +13,9 @@ but gratefully given:
 | `public/assets/isle-rock-1.glb` | [Rock 07](https://polyhaven.com/a/rock_07) — [Poly Haven](https://polyhaven.com) | CC0 1.0 |
 | `public/assets/isle-rock-2.glb` | [Moon Rock 04](https://polyhaven.com/a/moon_rock_04) — [Poly Haven](https://polyhaven.com) | CC0 1.0 |
 | `public/assets/isle-rock-3.glb` | [Moon Rock 01](https://polyhaven.com/a/moon_rock_01) — [Poly Haven](https://polyhaven.com) | CC0 1.0 |
+| `public/assets/mossy-rock.webp`, `mossy-rock-normal.webp` | [Mossy Rock](https://polyhaven.com/a/mossy_rock) by Rob Tuytel, Poly Haven. 1K diffuse and OpenGL normal maps converted to WebP. | [CC0 1.0](https://polyhaven.com/license) |
+| `public/assets/lroc-color.jpg` | [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/), Ernie Wright, NASA’s Scientific Visualization Studio. LROC WAC mosaic, NASA/GSFC/Arizona State University. | [NASA media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
+| `public/assets/cormorant-garamond.woff2` | [Cormorant Garamond](https://fontsource.org/fonts/cormorant-garamond), Latin variable font via Fontsource. Copyright 2015 the Cormorant Project Authors. | [SIL Open Font License 1.1](public/assets/cormorant-OFL.txt) |
 
 Textures were downscaled (512–1024 px) and recompressed for the web; the
 models were optimized with [glTF-Transform](https://gltf-transform.dev) —
@@ -24,6 +28,49 @@ procedural trees remain as a load-failure fallback. Both use Bark012 above.
 
 The sample photographs in `photos/` are generated procedurally by
 `scripts/make-sample-photos.js` and are also CC0.
+
+## Starter exhibition
+
+The six Claude Monet paintings in `public/assets/monet/` come from the
+[Art Institute of Chicago’s open access collection](https://www.artic.edu/open-access/open-access-images).
+The museum identifies each work as public domain. The filenames use the
+museum's object IDs. The 1,686 px IIIF images were resized to 1,440 px
+across and encoded as WebP.
+
+| File | Work by Claude Monet | Art Institute of Chicago credit |
+| --- | --- | --- |
+| `81545.webp` | [Stacks of Wheat (Sunset, Snow Effect)](https://www.artic.edu/artworks/81545) (1890–91) | Potter Palmer Collection |
+| `16568.webp` | [Water Lilies](https://www.artic.edu/artworks/16568) (1906) | Mr. and Mrs. Martin A. Ryerson Collection |
+| `14620.webp` | [Cliff Walk at Pourville](https://www.artic.edu/artworks/14620) (1882) | Mr. and Mrs. Lewis Larned Coburn Memorial Collection |
+| `16584.webp` | [Houses of Parliament, London](https://www.artic.edu/artworks/16584) (1900–1) | Mr. and Mrs. Martin A. Ryerson Collection |
+| `4783.webp` | [Poppy Field (Giverny)](https://www.artic.edu/artworks/4783) (1890–91) | Mr. and Mrs. W. W. Kimball Collection |
+| `20545.webp` | [Rocks at Port-Goulphar, Belle-Île](https://www.artic.edu/artworks/20545) (1886) | Gift of Mr. and Mrs. Chauncey B. Borland |
+
+## Sky panorama
+
+The built-in ImageGen tool generated the sky and clouds for
+[`public/assets/afterglow.webp`](public/assets/afterglow.webp), a 2172 × 724
+WebP. The renderer blends the ends, projects the Moon separately and uses
+the same sky for material reflections.
+
+<details>
+<summary>Full generation prompt</summary>
+
+Use case: stylized-concept. Create an ultra wide 3:1 panoramic sky environment texture for a high-end fantasy video game, 3840 by 1280. Pure sky only. A sweeping night sky high ABOVE the clouds, at magical deep blue hour, last afterglow of sunset below the horizon. High-fidelity painterly realism cinematic matte painting, sumptuous fine intricate cloud detail, vast serene and ethereal.
+
+Composition: Landscape panorama, flat level horizon runs straight across 62% down the frame, from edge to edge. Bottom 38% is a seemingly infinite sea of fluffy sculpted clouds seen from above, banks of lavender-blue and cornflower blue in the shadows, bright peach pink and buttery apricot-gold rim lighting along their tops near the horizon. A very narrow luminous band of warm light at the horizon, with nothing protruding above. Top 62 percent is mostly open, dark midnight sapphire velvet sky at the top into deep ocean blue, cerulean to pale lavender towards the horizon. A wide luminous finely detailed ribbon of the Milky Way with countless pinprick stars and stardust wafts diagonally through the deep blue from the upper left across the top of the painting, ethereal wisps of teal/cyan and violet nebula and thin scattered cirrus streaks gently catching the pink light at the sides. Natural asymmetry. Dramatic but restrained. Sky extends all the way to edges, left and right edges match in color. Avoid the sun, no moon, no planets, no land or mountains or architecture, no objects or people or text, no border, no lens flares, no UI.
+
+</details>
+
+## Blender sky garden
+
+[`assets/blender/sky-garden.blend`](assets/blender/sky-garden.blend) contains
+the observatory, brass meridian, star dial, floating crag, trees, arch inlays,
+pendant lights, footlights and two patches of bellflowers and grass.
+`scripts/build-sky-garden.py` exports the named parts at their local origins to
+`public/assets/sky-garden.glb` before spacing them apart in the editable file.
+Keep the object names and vertex colors intact. `public/garden.js` assembles
+the landmarks, instances the planting and adds moving water and paper lanterns.
 
 ## Original Blender props
 
@@ -91,7 +138,7 @@ normals preserve broad rock planes. Far meshes are reduced from each actual near
 mesh, keeping its silhouette. Detail switches at 70 m (35 m in low quality) with
 15% hysteresis. Only near meshes cast shadows at default quality; all levels
 receive them. Attachment raycasts always sample the near geometry. Scanned rocks
-remain the horizon assets and load-failure fallback.
+serve as a fallback when the island kit is unavailable.
 
 Preserve `pine-N-near-wood`, `pine-N-near-needles`, `pine-N-far-wood`,
 `pine-N-far-needles`, `pine-N-roots`, `island-N-near`, and `island-N-far` names.
@@ -122,6 +169,7 @@ blender -b --python scripts/build-gallery-architecture.py
 blender -b --python scripts/build-gallery-paving.py
 blender -b --python scripts/build-gallery-islands.py
 blender -b --python scripts/build-gallery-pines.py
+blender -b -noaudio --factory-startup --python-exit-code 1 --python scripts/build-sky-garden.py
 ```
 
 To rebuild the unchanged lantern, plinth, and frame-inlay assets:
@@ -130,7 +178,6 @@ To rebuild the unchanged lantern, plinth, and frame-inlay assets:
 blender -b --python scripts/build-gallery-assets.py
 ```
 
-The review stretch is `?auto&s=140` (roughly 128–160 m), with
-`?auto&s=40&yaw=35` providing a second view of the islands and lanterns.
-Review both at default quality and with `&quality=low`. See `VISUAL-FIDELITY.md`
-for validation, measured asset budgets, and limitations.
+Review the entrance at `?demo`, the first arch at `?demo&auto&s=24`, and the
+later bends at `?auto&s=140`. Compare default quality with `&quality=low`.
+`VISUAL-FIDELITY.md` records the earlier stone and pine kit measurements.

@@ -17,6 +17,8 @@ whatever stands in **Unreleased**.
 - Six Claude Monet paintings for fresh installs without a `photos/` folder.
   Use `?demo` to visit this exhibition from any collection.
 - Touch navigation, fullscreen and a guided tour button at the entrance.
+- Reduced-motion support skips the entrance and close-up transitions,
+  removes walking bob and freezes ambient animation.
 
 ### Changed
 
@@ -24,6 +26,26 @@ whatever stands in **Unreleased**.
   a mapped Moon and warm lantern light in both quality modes.
 - Turned the frames toward approaching visitors and moved captions below
   the art. Close-ups refit when the screen rotates.
+- WASD works without pointer lock. Escape cancels a flight to a photo.
+  Walking hints stay visible until toggled with **H**. Map travel now
+  lands 7 m before a wing's first segment, up from 4 m.
+- Switched from AgX to linear tone mapping, from 4× to 2× MSAA and from
+  PCFSoft to PCF shadows. Increased fireflies from 140 to 300 and capped
+  the entrance at 30 frames per second.
+
+### Fixed
+
+- The walk remains available if a Blender garden part is missing or renamed.
+- A tap that stops a tour no longer opens a photo. Enter and Space stop
+  the tour without activating the focused Tour button again.
+- Plaques, hover labels and captions preserve punctuation in artwork titles.
+
+### Removed
+
+- Retired the procedural sky shader, distant horizon islands and their
+  lantern-town sparks. A gradient remains available if the panorama fails.
+- Removed shadows from the walker's light. The Moon and nearest lamp still
+  cast shadows at default quality.
 
 ## [0.7.0] - 2026-10-06
 

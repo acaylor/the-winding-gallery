@@ -52,9 +52,25 @@ function lanternShell() {
   return new THREE.Mesh(geometry, material);
 }
 
+const planting = ['footlight', 'shade', 'foliage-0', 'foliage-1', 'petals-0', 'petals-1'];
+const requiredParts = [
+  'observatory', 'windows', 'meridian', 'crag', 'grove', 'orbit', 'orbit-star',
+  'arch-tracery', 'arch-drops', ...planting,
+];
+
 export function skyGarden(kit, { pathFrame, width, length, mossMap, mossNormal, limestoneColor, glowTex }) {
   if (!kit) return null;
-  const part = name => kit.getObjectByName(name);
+  // Validate the entire kit before changing materials or streaming the first segment.
+  const meshes = new Map();
+  for (const name of requiredParts) {
+    const mesh = kit.getObjectByName(name);
+    if (!mesh?.isMesh || !mesh.geometry || !mesh.material?.isMeshStandardMaterial) {
+      console.warn(`Missing or invalid sky-garden mesh "${name}". Continuing without the garden.`);
+      return null;
+    }
+    meshes.set(name, mesh);
+  }
+  const part = name => meshes.get(name);
   part('observatory').material.map = limestoneColor;
   const rock = part('crag').material;
   rock.map = mossMap;
@@ -142,7 +158,7 @@ export function skyGarden(kit, { pathFrame, width, length, mossMap, mossNormal, 
     // Coarse LOD excludes individual petals and blades in the distance.
     const meadow = new THREE.Group();
     const batches = new Map();
-    for (const name of ['footlight','shade','foliage-0','foliage-1','petals-0','petals-1']) {
+    for (const name of planting) {
       const proto = part(name);
       const lamp = name === 'footlight' || name === 'shade';
       const mesh = new THREE.InstancedMesh(proto.geometry, proto.material, lamp ? 8 : 24);

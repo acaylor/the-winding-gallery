@@ -3,6 +3,11 @@
 
 export const STEP = 0.5; // metres between path samples
 
+// Catalogue titles are already formatted. Local files and folders use separators.
+export function displayName({ name, artist }) {
+  return artist ? name : name.replace(/[-_]+/g, ' ');
+}
+
 // Curvature of the walker's heading (radians per metre). Gentle overlapping
 // sines keep local turns broad relative to the path width.
 export function curvature(s) {

@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import {
   STEP, curvature, pathHeight, makePathState, extendPath,
   seededRand, mod, romanize, plateS, nextPlateIndex,
-  groupWings, wingOfPlate, waygateWing, segForPlateAhead,
+  groupWings, wingOfPlate, waygateWing, segForPlateAhead, displayName,
 } from '../public/gallery-math.js';
+
+test('display names preserve artwork punctuation and tidy file and folder names', () => {
+  const name = 'Rocks at Port-Goulphar, Belle-Île';
+  assert.equal(displayName({ name, artist: 'Claude Monet' }), name);
+  assert.equal(displayName({ name: 'frozen__firth-at-dusk' }), 'frozen firth at dusk');
+});
 
 test('romanize renders wizardly plate numbers', () => {
   assert.equal(romanize(1), 'I');

@@ -14,7 +14,7 @@ import { OutputPass } from '/vendor/three-addons/postprocessing/OutputPass.js';
 import {
   STEP, extendPath as extendPathState, makePathState,
   seededRand, mod, romanize, plateS, nextPlateIndex,
-  wingOfPlate, waygateWing, segForPlateAhead,
+  wingOfPlate, waygateWing, segForPlateAhead, displayName,
 } from './gallery-math.js';
 
 // ───────────────────────────────────────── constants ──
@@ -1194,7 +1194,7 @@ let wings = [];                // [{name, start, count}] — contiguous subfolde
 let worldReady = false;        // don't build segments until the plate list arrives
 
 function wingDisplay(name) {
-  return name ? name.replace(/[-_]+/g, ' ') : 'the entrance hall';
+  return name ? displayName({ name }) : 'the entrance hall';
 }
 const texCache = new Map();    // src -> { promise, tex, refs }
 const loadQueue = [];
@@ -1654,7 +1654,7 @@ function buildSegment(idx) {
     }).catch(() => {});
 
     // brass plaque with the photograph's name
-    const plaque = makePlaque(photo.name);
+    const plaque = makePlaque(displayName(photo));
     plaque.position.set(0, 1.34, .37);
     stand.add(plaque);
     seg.disposables.push(plaque.geometry, plaque.material, plaque.material.map);
@@ -2011,7 +2011,7 @@ function gateNameMat(wingName) {
   return mat;
 }
 
-function makePlaque(name) {
+function makePlaque(label) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 96;
   const g = c.getContext('2d');
@@ -2024,7 +2024,6 @@ function makePlaque(name) {
   g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = '#e9dfc6';
-  const label = name.replace(/[-_]+/g, ' ');
   let px = 40;
   do { g.font = `italic ${px}px Georgia, serif`; px -= 2; }
   while (px > 18 && g.measureText(label).width > 470);
@@ -2458,7 +2457,12 @@ addEventListener('keydown', (e) => {
     tour.active ? tourStop() : tourStart();
     return;
   }
-  if (tour.active) { tourStop(); return; }
+  if (tour.active) {
+    // Suppress the focused button's default activation after handing back control.
+    if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+    tourStop();
+    return;
+  }
   if (e.code === 'KeyE') {
     if (mode === 'walk' && hovered) beholdPlate(hovered);
     else if (mode === 'inspect') returnToPath();
@@ -2487,10 +2491,14 @@ canvas.addEventListener('click', e => {
 });
 let touch = null;
 canvas.addEventListener('touchstart', e => {
-  if (tour.active) tourStop();
+  if (tour.active) {
+    // Cancel this gesture's synthesized click so it cannot open a plate as well.
+    e.preventDefault();
+    tourStop();
+  }
   const { clientX: x, clientY: y } = e.touches[0];
   touch = { x, y };
-}, { passive: true });
+}, { passive: false });
 canvas.addEventListener('touchmove', e => {
   if (!touch || mode !== 'walk') return;
   e.preventDefault();
@@ -2670,7 +2678,7 @@ function beholdPlate(mesh) {
   inspected = mesh;
   fitPhoto(mesh);
   const photo = mesh.userData.photo;
-  plateName.textContent = photo.artist ? photo.name : photo.name.replace(/[-_]+/g, ' ');
+  plateName.textContent = displayName(photo);
   if (photo.artist) {
     plateKicker.textContent = `${photo.artist} · ${photo.year}`;
   } else if (wings.length > 1) {
@@ -2718,7 +2726,7 @@ function updateHover() {
   hovered = plateAt(innerWidth / 2, innerHeight / 2);
   if (hovered) {
     crosshair.classList.add('hot');
-    gazeLabel.textContent = hovered.userData.photo.name.replace(/[-_]+/g, ' ');
+    gazeLabel.textContent = displayName(hovered.userData.photo);
     gazeLabel.hidden = false;
   } else {
     crosshair.classList.remove('hot');
@@ -2865,6 +2873,8 @@ window.__winding = () => ({
   wing: currentWingName,
   wings: wings.length,
   mapOpen,
+  sky: skyGroup.userData.sky ?? 'loading',
+  garden: garden !== null,
   fx: !LOW_FX,
 });
 

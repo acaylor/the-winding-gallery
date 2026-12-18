@@ -86,10 +86,11 @@ cache keyed by URL; the count hitting zero disposes GPU memory. Frames
 are rebuilt to each photo's true aspect. Plaques are canvas textures. The
 camera refits the image on viewport changes and late image decodes.
 
-**Modes.** One state variable drives the camera:
-`walk` (pointer-lock WASD constrained to path coordinates `(s, lateral)`,
-plus scroll or touch glide) → `flying` (eased flight to a plate) → `inspect`
-(caption below the frame) → `returning`. The **Keeper's Tour** is a second state
+**Modes.** In `walk`, WASD and the arrow keys move along the path in
+`(s, lateral)` coordinates with or without pointer lock. Pointer lock enables
+mouse look. Scrolling or swiping glides along the path. Selecting a photo
+moves the camera through `flying`, `inspect` and `returning` before the walk
+resumes. The **Keeper's Tour** is a second state
 machine layered on top (`travel → behold → dwell → depart`) that reuses
 those same transitions, with a wisp (emissive core + additive glow +
 point light) leading the way. Any input hands control back.
@@ -104,6 +105,10 @@ pixels and poll a WebGL fence to avoid queuing frames on slower GPUs.
 on alternating islands. Each segment owns its footlight and flower instance
 buffers. The flowers draw only within 32 m of the segment centre. Waterfalls
 share one geometry, material and time uniform across the walk.
+
+After startup, `window.__winding()` reports `sky` as `panorama` or `gradient`
+and `garden` as a boolean. A missing panorama uses the gradient. A missing
+or incomplete garden kit leaves the path playable with `garden: false`.
 
 ## Testing strategy
 
@@ -144,6 +149,9 @@ provenance, then creates the GitHub release from those notes.
 bin/cli.js                  CLI entry (`winding-gallery`)
 server.js                   HTTP server library + argv bootstrap
 public/                     the app (index.html, main.js, style.css)
+public/sky.js               panorama, lunar projection and reflections
+public/garden.js            garden kit, landmarks, planting and water
+public/meridian.svg         favicon and gallery emblem
 public/gallery-math.js      pure logic shared with tests
 public/assets/              runtime models, maps, type and paintings (ASSETS.md)
 assets/blender/             editable scenes and review renders

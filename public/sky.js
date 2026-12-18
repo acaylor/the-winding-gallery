@@ -80,6 +80,7 @@ export async function buildSky(group, scene, renderer) {
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1600, 48, 24), mat);
   dome.renderOrder = -5;
   group.add(dome);
+  group.userData.sky = panorama ? 'panorama' : 'gradient';
 
   // Bake this same sky and a few strips of lamplight into the gilding.
   const env = new THREE.Scene();

@@ -5,7 +5,7 @@
 **Your photographs, hung along an endless winding sky-path.**
 
 A fantasy 3D photo gallery in the browser. Point it at any directory of
-photos and walk a moonlit cobblestone causeway adrift among floating
+photos and walk a lantern-lit flagstone causeway among floating
 islands — every photograph becomes a gold-framed *plate* on its own
 plinth, lit by lanterns and fireflies, with a brass plaque bearing its
 name. The path winds and climbs forever, cycling through your collection
@@ -20,7 +20,7 @@ as you go.
 ![pnpm](https://img.shields.io/badge/pnpm-12-f69220?logo=pnpm&logoColor=white)
 ![Three.js](https://img.shields.io/badge/three.js-r187-8b5cf6)
 
-<img src="https://acaylor.github.io/the-winding-gallery/screenshots/the-path.jpg" alt="The winding cobblestone causeway at night above a sea of moonlit mist, plates glowing along the path" width="820">
+<img src="https://acaylor.github.io/the-winding-gallery/screenshots/the-path.jpg" alt="A flower-lined bridge winds past framed paintings toward a glowing arch above sunset clouds" width="820">
 
 </div>
 
@@ -49,10 +49,10 @@ place you can *walk through*:
 
 | Walking the path | Beholding a plate |
 | --- | --- |
-| <img src="https://acaylor.github.io/the-winding-gallery/screenshots/lantern.jpg" alt="A lantern burns over the path" width="400"> | <img src="https://acaylor.github.io/the-winding-gallery/screenshots/behold.jpg" alt="Beholding a plate up close, with its plaque panel" width="400"> |
+| <img src="https://acaylor.github.io/the-winding-gallery/screenshots/lantern.jpg" alt="A lantern beside the bridge overlooks the floating observatory" width="400"> | <img src="https://acaylor.github.io/the-winding-gallery/screenshots/behold.jpg" alt="A framed aurora photograph with its title and plate number below the frame" width="400"> |
 
 <div align="center">
-<img src="https://acaylor.github.io/the-winding-gallery/screenshots/veil.jpg" alt="The entrance veil" width="640">
+<img src="https://acaylor.github.io/the-winding-gallery/screenshots/veil.jpg" alt="The Monet exhibition entrance above the clouds, with options to walk or take a guided tour" width="640">
 </div>
 
 ## 🚀 Quick start
@@ -92,7 +92,7 @@ winding-gallery ~/Pictures/landscapes --port=4173
 | Input | Action |
 | --- | --- |
 | **Click** | take hold of the view (pointer lock) |
-| **W A S D** / arrows | walk · **Shift** to hurry |
+| **W A S D** / arrows | walk with or without pointer lock · **Shift** to hurry |
 | **Mouse** | look around |
 | **Scroll** | glide along the path — works even without clicking in |
 | **Swipe** | glide forward or back, or drag sideways to turn |
@@ -111,7 +111,7 @@ winding-gallery ~/Pictures/landscapes --port=4173
   `node_modules` — **no build step**.
 - The path is a heading integrated over gentle overlapping sine
   curvatures (`public/gallery-math.js`), so it wanders and climbs forever
-  with broad local turns. Segments of causeway — cobblestones, curbs,
+  with broad local turns. Segments of causeway — flagstones, curbs,
   plinths, lanterns, arches, drifting rocks — are built ahead of you and
   dissolved behind you.
 - Plates cycle through your collection endlessly. Photos are decoded

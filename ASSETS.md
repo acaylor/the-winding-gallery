@@ -42,16 +42,31 @@ across and encoded as WebP.
 | `81545.webp` | [Stacks of Wheat (Sunset, Snow Effect)](https://www.artic.edu/artworks/81545) (1890–91) | Potter Palmer Collection |
 | `16568.webp` | [Water Lilies](https://www.artic.edu/artworks/16568) (1906) | Mr. and Mrs. Martin A. Ryerson Collection |
 | `14620.webp` | [Cliff Walk at Pourville](https://www.artic.edu/artworks/14620) (1882) | Mr. and Mrs. Lewis Larned Coburn Memorial Collection |
-| `16584.webp` | [Houses of Parliament, London](https://www.artic.edu/artworks/16584) (1900–1) | Mr. and Mrs. Martin A. Ryerson Collection |
+| `16584.webp` | [Houses of Parliament, London](https://www.artic.edu/artworks/16584) (1900–01) | Mr. and Mrs. Martin A. Ryerson Collection |
 | `4783.webp` | [Poppy Field (Giverny)](https://www.artic.edu/artworks/4783) (1890–91) | Mr. and Mrs. W. W. Kimball Collection |
 | `20545.webp` | [Rocks at Port-Goulphar, Belle-Île](https://www.artic.edu/artworks/20545) (1886) | Gift of Mr. and Mrs. Chauncey B. Borland |
 
+## Gallery emblem
+
+[`public/meridian.svg`](public/meridian.svg) is original project artwork
+under the [MIT license](LICENSE). The browser tab, entrance, HUD, controls
+and map use this same compass and winding path.
+
 ## Sky panorama
 
-The built-in ImageGen tool generated the sky and clouds for
-[`public/assets/afterglow.webp`](public/assets/afterglow.webp), a 2172 × 724
-WebP. The renderer blends the ends, projects the Moon separately and uses
-the same sky for material reflections.
+OpenAI’s built-in ImageGen tool (`image_gen`) generated the clouds and sky
+for [`public/assets/afterglow.webp`](public/assets/afterglow.webp). The
+original PNG’s C2PA record identifies ChatGPT and the GPT Image model
+(`gpt-image`) without a more specific revision. The gallery ships a
+2172 × 724 WebP, blends its ends, projects the Moon separately and uses
+the sky for reflections.
+
+Under OpenAI’s [Terms of Use](https://openai.com/policies/terms-of-use/)
+and [Services Agreement §4](https://openai.com/policies/services-agreement/),
+OpenAI assigns its rights in the output to the user or customer to the
+extent the law permits. Other users may receive similar output. The
+project distributes this panorama under the [MIT license](LICENSE) to
+the extent it holds rights in the image.
 
 <details>
 <summary>Full generation prompt</summary>
@@ -71,6 +86,10 @@ pendant lights, footlights and two patches of bellflowers and grass.
 `public/assets/sky-garden.glb` before spacing them apart in the editable file.
 Keep the object names and vertex colors intact. `public/garden.js` assembles
 the landmarks, instances the planting and adds moving water and paper lanterns.
+If any required mesh is missing or invalid, the walk continues without the
+garden. The [studio preview](assets/blender/sky-garden-preview.png) uses the
+exported vertex colors. The script enlarges the trim, lights and flowers
+for inspection after saving the metre-scale models.
 
 ## Original Blender props
 

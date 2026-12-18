@@ -388,3 +388,71 @@ for obj in bpy.context.scene.objects:
     if obj.name.startswith(("foliage-", "petals-")):
         obj.location.x = 25 + int(obj.name[-1]) * 2
 bpy.ops.wm.save_as_mainfile(filepath=str(root / "assets/blender/sky-garden.blend"), compress=True)
+
+
+def render_preview():
+    """Stage the exported parts after saving, leaving the source at metre scale."""
+    scene = bpy.context.scene
+    for mat in (stone, brass, light, rock, leaves, flowers):
+        nodes = mat.node_tree.nodes
+        palette = nodes.new("ShaderNodeVertexColor")
+        palette.layer_name = "COLOR_0"
+        inputs = nodes["Principled BSDF"].inputs
+        mat.node_tree.links.new(palette.outputs["Color"], inputs["Base Color"])
+        if mat == light:
+            mat.node_tree.links.new(palette.outputs["Color"], inputs["Emission Color"])
+            inputs["Emission Strength"].default_value = 3
+
+    # Keep the observatory central. Enlarge the small parts for inspection.
+    for obj in scene.objects:
+        if obj.name.startswith("orbit"):
+            obj.location = (-17, 0, -4)
+            obj.rotation_euler.z = 0.25
+        elif obj.name.startswith("arch-"):
+            obj.location = (17, 0, 1)
+            obj.scale *= 1.45
+        elif obj.name in ("footlight", "shade"):
+            obj.location = (17, 0, -6)
+            obj.scale *= 5
+        elif obj.name.startswith(("foliage-", "petals-")):
+            obj.location = (13.25 + int(obj.name[-1]) * 7.5, 0, -6)
+            obj.rotation_euler.z = pi / 2
+            obj.scale *= 3.8
+
+    scene.world = bpy.data.worlds.new("Twilight")
+    scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (
+        0.015,
+        0.026,
+        0.075,
+        1,
+    )
+    for pos, power, color in [
+        ((-14, -18, 23), 14500, (1, 0.78, 0.54)),
+        ((18, -12, 6), 8500, (0.60, 0.76, 1)),
+        ((-5, 12, 14), 18000, (0.48, 0.64, 1)),
+        ((-4, -12, -17), 3200, (0.5, 0.54, 1)),
+    ]:
+        bpy.ops.object.light_add(type="AREA", location=pos)
+        lamp = bpy.context.object
+        lamp.data.energy = power
+        lamp.data.color = color
+        lamp.data.size = 16
+        lamp.rotation_euler = (-lamp.location).to_track_quat("-Z", "Y").to_euler()
+
+    bpy.ops.object.camera_add(location=(0, -80, 13))
+    scene.camera = bpy.context.object
+    scene.camera.rotation_euler = (
+        (Vector((0, 0, 1)) - scene.camera.location).to_track_quat("-Z", "Y").to_euler()
+    )
+    scene.camera.data.type = "ORTHO"
+    scene.camera.data.ortho_scale = 51
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 16
+    scene.cycles.use_denoising = True
+    scene.render.resolution_x, scene.render.resolution_y = 1800, 1280
+    scene.render.resolution_percentage = 100
+    scene.render.filepath = str(root / "assets/blender/sky-garden-preview.png")
+    bpy.ops.render.render(write_still=True)
+
+
+render_preview()

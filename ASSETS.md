@@ -1,10 +1,34 @@
 # Asset provenance
 
-The app serves all art, models, textures and type locally. The project license
-covers the original code and Blender models. See the credits and terms below
-for third-party material.
+## Asset policy
 
-| Asset | Source | License |
+The gallery serves its bundled assets locally. Choose assets we can
+redistribute in the repository and the npm package. This policy only
+covers files we ship. Visitors keep their own photographs in local folders.
+
+| Accepted source | How to document it |
+| --- | --- |
+| Original project artwork and models | Identify the source files and the [MIT license](LICENSE). Credit any reused textures separately. |
+| CC0 models and textures | Link to the original asset and its CC0 dedication. |
+| Public-domain artworks and reproductions | Record the collection, work, credit line and source of the public-domain designation, as in the [Monet exhibition](#starter-exhibition). |
+| Scientific imagery | Credit the creator and data providers and link to the applicable reuse terms, as for NASA’s lunar map. |
+| Fonts under the SIL Open Font License | Identify the typeface and include the copyright notice and license with the font. |
+| Generated artwork | Identify the tool and available model information, link the output terms and state the license for the shipped file. See the [sky panorama](#sky-panorama). |
+
+For each addition, list the shipped path, any conversions and the applicable
+credits here. Keep required notices with the distributed files. Third-party
+assets retain their own terms.
+
+## Package size
+
+The npm package has no fixed size cap. Revisit size if it causes problems
+with downloads, installation or storage. Use `npm pack --dry-run` to inspect
+the tarball and its contents. Editable Blender scenes and studio previews
+stay in the repository.
+
+## Third-party models, textures and type
+
+| Asset | Source | License or reuse terms |
 | --- | --- | --- |
 | `public/assets/paving-color.jpg`, `paving-normal.jpg`, `paving-ao.jpg`, `paving-rough.jpg` | [PavingStones131](https://ambientcg.com/view?id=PavingStones131) — [ambientCG](https://ambientcg.com) | CC0 1.0 |
 | `public/assets/rock-color.jpg`, `rock-normal.jpg`, `rock-ao.jpg` | [Rock035](https://ambientcg.com/view?id=Rock035) — [ambientCG](https://ambientcg.com) | CC0 1.0 |
@@ -108,8 +132,7 @@ The script exports meter-scale, Y-up GLBs, merges meshes by material, saves
 editable `.blend` files, and renders `props-preview.png`. The lantern light
 center is `(0.74, 1.95, 0)` in the app. Clones share geometry and materials;
 segment disposal must not dispose those shared resources. Load failures use
-the existing procedural props. Source scenes are development files; only
-`public/assets/` ships in the npm package.
+the existing procedural props. The runtime models ship in `public/assets/`.
 
 ## Shared limestone surface
 

@@ -118,7 +118,8 @@ winding-gallery ~/Pictures/landscapes --port=4173
   off-thread, downscaled to 2048 px, and reference-counted so an infinite
   walk stays lean. Plate numbering is in Roman numerals, as is proper for
   a wizard's collection.
-- [ASSETS.md](ASSETS.md) lists the sources, licenses and Blender rebuild commands.
+- [ASSETS.md](ASSETS.md#asset-policy) covers the asset policy, credits,
+  licenses and Blender rebuild commands.
 
 ## 🧪 Development
 
@@ -152,4 +153,6 @@ when.
 
 ## 📜 License
 
-[MIT](LICENSE). Bundled assets and their licenses are catalogued in [ASSETS.md](ASSETS.md).
+The code and original project artwork use the [MIT license](LICENSE).
+[ASSETS.md](ASSETS.md) lists credits and terms for the CC0 models and
+textures, public-domain paintings, NASA imagery, font and generated sky.

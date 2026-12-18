@@ -59,10 +59,11 @@ the earlier fidelity pass.
   fallbacks remained usable, photographs loaded, and geometry stayed finite.
   The seven expected failed-request console messages were the only errors.
 
-## Asset budgets
+## Measured asset sizes and triangle counts
 
-Sizes include embedded textures; triangles below are per asset or variant,
-not multiplied by scene instances, shadows, or postprocessing passes.
+These measurements describe the earlier fidelity pass. Sizes include
+embedded textures. Triangle counts cover one asset or variant before
+instancing, shadows and postprocessing.
 
 | Asset | Size | Triangles |
 | --- | ---: | ---: |

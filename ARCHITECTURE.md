@@ -41,7 +41,7 @@ edit is what runs.
 | E2E harness | Chrome DevTools Protocol scripts | headless Chrome suspends rAF; CDP screenshot-pumping drives frames, `window.__winding()` exposes state |
 | CI/CD | GitHub Actions | CI matrix (Node 22/24/26) · Pages deploy from `docs/` · tag-triggered npm publish |
 | Publishing | npm **trusted publishing** (OIDC) | tokenless, provenance-attested; prereleases → `next`, stable → `latest`; release notes from `CHANGELOG.md` |
-| Assets | Local files in `public/assets/` | Meshopt GLBs, surface maps, sky, font and starter exhibition. See [asset credits](ASSETS.md). |
+| Assets | Local files in `public/` | Models, maps, emblem, sky, type and starter exhibition follow the [asset policy](ASSETS.md#asset-policy). |
 
 ## The server (`server.js`)
 
@@ -127,6 +127,11 @@ Four rings, cheapest first:
    glide, behold/return, tour progression and cancellation, screenshots.
 
 ## Release pipeline
+
+The npm package includes the runtime assets and `ASSETS.md`. Editable
+models and review renders stay under `assets/blender/` outside the package.
+The [package size policy](ASSETS.md#package-size) calls for investigation
+when size causes a download, installation or storage problem.
 
 ```
 branch → PR (ci.yml: Node 22 + 24 + 26)

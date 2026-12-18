@@ -13,14 +13,17 @@ The vision: a **place, not a page**. A sibling of
 [agent-hollow](https://github.com/acaylor/agent-hollow)'s cozy night
 realm and isle-of-babel's endless library — an infinite, walkable,
 moonlit causeway where every photograph in a directory hangs as a
-gold-framed *plate* on its own plinth. Design pillars set on day one:
+gold-framed *plate* on its own plinth. The first two design pillars have
+held since day one. Milestone IX updates the visual direction.
 
 - **One command, no build step.** A tiny Node server; three.js as the
   only dependency, served straight from `node_modules`.
 - **Endless by construction.** The path is generated ahead of the walker
   and dissolved behind, cycling the collection forever.
-- **Committed aesthetic.** Deep indigo night, lantern gold (`#e0b64a`,
-  borrowed from agent-hollow), fireflies, runes, Roman numerals.
+- **Twilight above the clouds.** Keep the path and the photographs visible
+  from the entrance. Use warm lanterns and pale gold controls against a blue
+  sky and lavender fog. Fireflies, runes in the stone and Roman numerals
+  carry the original fantasy theme through the walk.
 
 ## II · First Light — the world exists (2026-07-05)
 
@@ -180,6 +183,25 @@ the escape hatch.
   shreds; ratio-led simplification with a tight error bound
   (`--ratio 0.5 --error 0.001`) keeps them whole.
 
+## IX · Twilight above the clouds (2026-12-18)
+
+The original gallery borrowed deep indigo night and lantern gold
+(`#e0b64a`) from agent-hollow. In [PR #33](https://github.com/acaylor/the-winding-gallery/pull/33),
+the maintainer approved a brighter twilight sky, lavender fog (`#b4a5df`)
+and pale gold interface accents (`#ffe1a1`). The meridian emblem replaces
+the entrance rune ring. Visitors can see the first photograph and the bend
+in the bridge before choosing to walk or take the tour.
+
+The floating observatory gives visitors a landmark to follow across the
+bends. The frames turn toward approaching visitors, and captions sit below
+the artwork so a wide photograph stays visible during inspection.
+
+The [asset policy](ASSETS.md#asset-policy) now covers the Monet exhibition,
+NASA lunar imagery, the gallery typeface and the generated sky alongside
+the original models and CC0 materials. The npm tarball grew from about
+8.1 MB to 11.4 MB. The maintainer accepted that increase and chose to
+revisit size only if it causes a practical problem.
+
 ## The Ledger of Lessons
 
 1. Backface culling makes winding bugs look like missing geometry.
@@ -202,3 +224,6 @@ the escape hatch.
 13. Metal without an environment map isn't metal.
 14. Once a composer owns the frame, tone mapping is global — audit every
     `toneMapped: false`.
+15. Compare the same photos at the same points along the path. Check the
+    entrance, the walk and the close-up separately to catch cropped frames
+    and captions that cover the art.

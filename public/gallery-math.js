@@ -3,15 +3,20 @@
 
 export const STEP = 0.5; // metres between path samples
 
+// Catalogue titles are already formatted. Local files and folders use separators.
+export function displayName({ name, artist }) {
+  return artist ? name : name.replace(/[-_]+/g, ' ');
+}
+
 // Curvature of the walker's heading (radians per metre). Gentle overlapping
 // sines keep local turns broad relative to the path width.
 export function curvature(s) {
-  return 0.028 * Math.sin(s * 0.021 + 1.3) + 0.019 * Math.sin(s * 0.0093 + 4.1);
+  return 0.045 * Math.cos(s * 0.078) + 0.004 * Math.sin(s * 0.016 + 0.6);
 }
 
 // Height of the causeway: a slow endless climb with rolling swells.
 export function pathHeight(s) {
-  return s * 0.02 + 1.4 * Math.sin(s * 0.023 + 2.0) + 0.6 * Math.sin(s * 0.061);
+  return s * 0.024 + 1.15 * Math.sin(s * 0.094 + 2.4) + 1.5 * Math.sin(s * 0.034 + 1.1);
 }
 
 // Integrate the winding path out to arc-length `toS`, appending [x, y, z]

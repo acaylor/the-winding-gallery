@@ -13,13 +13,32 @@ The same reusable surfaces, geometry, and lighting apply throughout the gallery.
   Broad planes, edge bevels, and weighted normals give them readable surfaces.
 - Pines gain irregular branch tiers, secondary twigs, directional needles,
   and small dark inner crowns that keep foliage visible at walking distances.
-- Locally generated limestone color/roughness maps separate porous stone and worn
-  grains. The Blender studios and browser use the same exported material inputs.
+- Locally generated limestone color and roughness maps separate porous stone
+  and worn grains. The twilight gallery adjusts several materials at runtime.
 - Film grain is removed; sky dithering, vignette, bloom, contact occlusion,
   moonlight, and fill are retuned. Lantern flicker preserves the intended halo
   opacity rather than replacing it every frame.
 - Near islands cast shadows. Frame ornaments use one four-instance batch per
   photo, with rotations instead of unsupported negative instance scales.
+
+## Twilight gallery materials
+
+The studio previews show the source meshes. In the browser, `public/main.js`
+adjusts the shared materials before cloning or instancing them. Check the
+finished lighting on the path.
+
+| Model | Browser adjustment |
+| --- | --- |
+| `gallery-islands.glb` | Both detail levels use the external Mossy Rock color and normal maps. The embedded limestone color and rock normal still download with the GLB but go unused. The embedded roughness map remains active. |
+| `keeper-lantern.glb` | The Honey opal material uses an emissive intensity of 4. |
+| `gallery-plinth.glb` | Roughness has a lower bound of 0.66. |
+| `gallery-paving.glb` | Curbs and flags use tint `#b6bad1`, roughness 0.58 and normal scale 0.34. |
+
+`public/garden.js` adds limestone and moss maps, lights the windows and
+shades, and gives the bellflowers a faint glow. The
+[sky garden preview](assets/blender/sky-garden-preview.png) shows the
+individual parts under studio lighting. The measurements below describe
+the earlier fidelity pass.
 
 ## Verification
 
@@ -40,10 +59,11 @@ The same reusable surfaces, geometry, and lighting apply throughout the gallery.
   fallbacks remained usable, photographs loaded, and geometry stayed finite.
   The seven expected failed-request console messages were the only errors.
 
-## Asset budgets
+## Measured asset sizes and triangle counts
 
-Sizes include embedded textures; triangles below are per asset or variant,
-not multiplied by scene instances, shadows, or postprocessing passes.
+These measurements describe the earlier fidelity pass. Sizes include
+embedded textures. Triangle counts cover one asset or variant before
+instancing, shadows and postprocessing.
 
 | Asset | Size | Triangles |
 | --- | ---: | ---: |

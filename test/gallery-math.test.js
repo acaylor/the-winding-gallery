@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import {
   STEP, curvature, pathHeight, makePathState, extendPath,
   seededRand, mod, romanize, plateS, nextPlateIndex,
-  groupWings, wingOfPlate, waygateWing, segForPlateAhead,
+  groupWings, wingOfPlate, waygateWing, segForPlateAhead, displayName,
 } from '../public/gallery-math.js';
+
+test('display names preserve artwork punctuation and tidy file and folder names', () => {
+  const name = 'Rocks at Port-Goulphar, Belle-Île';
+  assert.equal(displayName({ name, artist: 'Claude Monet' }), name);
+  assert.equal(displayName({ name: 'frozen__firth-at-dusk' }), 'frozen firth at dusk');
+});
 
 test('romanize renders wizardly plate numbers', () => {
   assert.equal(romanize(1), 'I');
@@ -43,7 +49,7 @@ test('curvature keeps the local turn radius wider than the causeway', () => {
 });
 
 test('the path climbs forever', () => {
-  // pathHeight = 0.02·s ± 2 m of swell: over a long stretch it must rise
+  // The steady climb must outweigh the rolling hills over a long stretch.
   assert.ok(pathHeight(10000) > pathHeight(0) + 150);
 });
 

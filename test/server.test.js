@@ -90,6 +90,28 @@ test('GET /api/photos lists the collection with its wings', async () => {
   assert.deepEqual(data.wings, [{ name: '', start: 0, count: 1 }]);
 });
 
+test('the Monet exhibition is local and leaves the selected photos alone', async () => {
+  const demo = await (await fetch(`${base}/api/photos?demo`)).json();
+  assert.equal(demo.wings.length, 1);
+  assert.equal(new Set(demo.photos.map(p => p.src)).size, 6);
+  for (const painting of demo.photos) {
+    assert.equal(painting.artist, 'Claude Monet');
+    assert.match(painting.src, /^\/assets\/monet\/\d+\.webp$/);
+    const image = await fetch(base + painting.src);
+    assert.equal(image.headers.get('content-type'), 'image/webp');
+    assert.equal(Buffer.from(await image.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
+  }
+  const local = await (await fetch(`${base}/api/photos`)).json();
+  assert.deepEqual(local.photos.map(p => p.name), ['plate']);
+  assert.deepEqual(fs.readdirSync(photoDir), ['plate.png']);
+});
+
+test('serves the exhibition typeface as WOFF2', async () => {
+  const font = await fetch(`${base}/assets/cormorant-garamond.woff2`);
+  assert.equal(font.headers.get('content-type'), 'font/woff2');
+  assert.equal(Buffer.from(await font.arrayBuffer()).toString('ascii', 0, 4), 'wOF2');
+});
+
 test('GET /api/photos groups subdirectories into contiguous wings', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'winding-wings-'));
   fs.writeFileSync(path.join(dir, 'aa-root.png'), 'x');

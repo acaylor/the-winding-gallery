@@ -4,74 +4,104 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Winding Gallery</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏮</text></svg>">
+<link rel="icon" href="/meridian.svg">
+<link rel="preload" href="/assets/cormorant-garamond.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script type="importmap">
 { "imports": { "three": "/vendor/three/three.module.js" } }
 </script>
 </head>
 <body>
-
-<canvas id="scene"></canvas>
+<canvas id="scene" aria-label="An endless gallery of photographs above the clouds"></canvas>
 <div id="vignette"></div>
 
-<!-- Loading veil -->
 <div id="veil">
-  <div class="veil-inner">
-    <div class="rune-ring"><div class="rune-ring-core"></div></div>
-    <h1 class="veil-title">The Winding Gallery</h1>
-    <p class="veil-sub" id="veil-status">Unrolling the path&hellip;</p>
-    <p class="veil-hint" id="veil-hint" hidden></p>
-    <button id="enter-btn" hidden>Step onto the path</button>
+  <header>
+    <img class="seal" src="/meridian.svg" alt="">
+    <h1>The Winding Gallery</h1>
+    <p id="veil-status" role="status">Lighting the lanterns…</p>
+  </header>
+  <p id="veil-hint" hidden></p>
+  <div class="entrance">
+    <button id="enter-btn" hidden>
+      <svg viewBox="0 0 300 62" aria-hidden="true">
+        <path d="M27 4H273Q276 14 295 31Q276 48 273 58H27Q24 48 5 31Q24 14 27 4Z" fill="#101930" fill-opacity=".91"/>
+        <path d="M32 8H268Q273 19 287 31Q273 43 268 54H32Q27 43 13 31Q27 19 32 8Z" opacity=".5"/>
+        <path fill="currentColor" d="M1 31l8-4 13 4-13 4zm298 0-8-4-13 4 13 4z"/>
+      </svg>
+      <span>Enter gallery</span>
+      <svg viewBox="0 0 32 18" aria-hidden="true"><path d="M0 9h29M20 1q2 5 10 8-8 3-10 8"/></svg>
+    </button>
+    <button id="guided-btn" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l12 7-12 7Z"/></svg>
+      Take a guided tour
+    </button>
   </div>
+  <footer>
+    <button id="controls-btn">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M4 9h2m2 0h2m2 0h2m2 0h3M4 12h3m2 0h2m2 0h2m2 0h3M7 15h10"/></svg>
+      Controls
+    </button>
+    <button id="fullscreen-btn">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+      <span>Fullscreen</span>
+    </button>
+  </footer>
 </div>
 
-<!-- HUD -->
+<dialog id="controls" aria-labelledby="controls-heading">
+  <form method="dialog"><button class="close" aria-label="Close controls">×</button></form>
+  <img class="seal" src="/meridian.svg" alt="">
+  <h2 id="controls-heading">Walking the path</h2>
+  <dl>
+    <dt>Look around</dt><dd>Click, then move the mouse</dd>
+    <dt>Walk</dt><dd>W A S D or arrow keys</dd>
+    <dt>Glide along the path</dt><dd>Scroll or swipe up</dd>
+    <dt>View a photograph</dt><dd>Click, tap or press E</dd>
+    <dt>Return</dt><dd>Esc or tap</dd>
+    <dt>Keeper’s tour</dt><dd>T</dd>
+    <dt>Wayfarer’s map</dt><dd>M</dd>
+    <dt>Toggle hints</dt><dd>H</dd>
+  </dl>
+</dialog>
+
 <div id="hud" hidden>
   <div id="hud-title">
-    <span class="hud-mark">✦</span> The Winding Gallery
+    <img src="/meridian.svg" alt="">
+    The Winding Gallery
     <span id="hud-count"></span>
     <span id="hud-wing"></span>
   </div>
-
   <div id="crosshair"><span></span></div>
   <div id="gaze-label" hidden></div>
-
   <div id="hint-pill">
-    <b>Click</b> to walk &nbsp;·&nbsp; <b>WASD</b> move &nbsp;·&nbsp; <b>Scroll</b> glide
-    &nbsp;·&nbsp; <b>E / Click</b> behold a plate &nbsp;·&nbsp; <b>T</b> keeper's tour
-    &nbsp;·&nbsp; <b>M</b> map &nbsp;·&nbsp; <b>H</b> hints
+    <span class="desktop-hints"><kbd>WASD</kbd> Walk &nbsp; <kbd>Scroll</kbd> Glide &nbsp; <kbd>E</kbd> View photo</span>
+    <span class="touch-hints">Swipe to explore · Tap a photo to view</span>
+    <button id="tour-btn"><kbd>T</kbd> Tour</button>
+    <button id="map-btn"><kbd>M</kbd> Map</button>
+    <button id="hints-btn" aria-label="Toggle hints"><kbd>H</kbd></button>
   </div>
-
-  <div id="tour-badge" hidden>
-    <span class="tour-wisp">✦</span> the keeper leads &nbsp;—&nbsp; any key returns the path to you
-  </div>
+  <button id="tour-badge" hidden><span>✧</span> Keeper’s tour &nbsp; / &nbsp; Stop</button>
 </div>
 
-<!-- The Wayfarer's Map -->
 <div id="way-map" hidden>
-  <div class="way-inner">
-    <p class="way-kicker">The Wayfarer's Map</p>
-    <h2 class="way-title">Wings of the gallery</h2>
+  <div class="way-inner" role="dialog" aria-label="Wayfarer's map">
+    <button class="close" id="close-map" aria-label="Close map">×</button>
+    <img class="seal" src="/meridian.svg" alt="">
+    <h2>The Wayfarer’s Map</h2>
     <ul id="way-list"></ul>
-    <p class="way-hint"><kbd>M</kbd> or <kbd>Esc</kbd> closes the map</p>
   </div>
 </div>
-
-<!-- teleport fade -->
 <div id="fade"></div>
 
-<!-- Inspection panel -->
 <aside id="plate-panel" hidden>
-  <div class="plate-rule"></div>
-  <p class="plate-kicker" id="plate-kicker">From the collection</p>
-  <h2 id="plate-name">—</h2>
-  <p id="plate-number">Plate I</p>
-  <p id="plate-meta"></p>
-  <div class="plate-rule"></div>
+  <div>
+    <p id="plate-kicker"></p>
+    <h2 id="plate-name"></h2>
+    <p><span id="plate-number"></span> <span id="plate-meta"></span></p>
+  </div>
   <button id="plate-return">Return to the path <kbd>Esc</kbd></button>
 </aside>
-
 <script type="module" src="/main.js"></script>
 </body>
 </html>

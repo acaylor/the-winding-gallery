@@ -13,6 +13,37 @@ import { once } from 'node:events';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+async function withInstalledGallery(tmp, args, check) {
+  const cli = path.join(tmp, 'node_modules', 'the-winding-gallery', 'bin', 'cli.js');
+  const child = spawn(process.execPath, [cli, ...args, '--port=0'], {
+    cwd: tmp, stdio: 'pipe',
+  });
+  try {
+    const base = await new Promise((resolve, reject) => {
+      let output = '';
+      const timeout = setTimeout(() => reject(new Error('CLI did not start within 10s')), 10_000);
+      const fail = (err) => { clearTimeout(timeout); reject(err); };
+      child.once('error', fail);
+      child.once('exit', (code) => fail(new Error(`CLI exited before readiness: ${code}`)));
+      child.stdout.on('data', (chunk) => {
+        output += chunk;
+        const match = output.match(/http:\/\/localhost:(\d+)/);
+        if (match) {
+          clearTimeout(timeout);
+          resolve(`http://127.0.0.1:${match[1]}`);
+        }
+      });
+    });
+    await check(base);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    }
+  }
+}
+
 test('the packed tarball installs and serves the app end to end', { timeout: 120_000 }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'winding-install-'));
   try {
@@ -28,32 +59,23 @@ test('the packed tarball installs and serves the app end to end', { timeout: 120
     fs.mkdirSync(photoDir);
     fs.writeFileSync(path.join(photoDir, 'p.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
-    const cli = path.join(tmp, 'node_modules', 'the-winding-gallery', 'bin', 'cli.js');
-    const child = spawn(process.execPath, [cli, photoDir, '--port=0'], {
-      cwd: tmp, stdio: 'pipe',
-    });
-    try {
-      const base = await new Promise((resolve, reject) => {
-        let output = '';
-        const timeout = setTimeout(() => reject(new Error('CLI did not start within 10s')), 10_000);
-        const fail = (err) => { clearTimeout(timeout); reject(err); };
-        child.once('error', fail);
-        child.once('exit', (code) => fail(new Error(`CLI exited before readiness: ${code}`)));
-        child.stdout.on('data', (chunk) => {
-          output += chunk;
-          const match = output.match(/http:\/\/localhost:(\d+)/);
-          if (match) {
-            clearTimeout(timeout);
-            resolve(`http://127.0.0.1:${match[1]}`);
-          }
-        });
-      });
-
+    await withInstalledGallery(tmp, [photoDir], async (base) => {
       const photos = await (await fetch(`${base}/api/photos`)).json();
       assert.equal(photos.photos.length, 1, 'scans the given directory');
+    });
+
+    await withInstalledGallery(tmp, [], async (base) => {
+      const demo = await (await fetch(`${base}/api/photos`)).json();
+      assert.equal(demo.photos.length, 6, 'opens the starter exhibition without a photos directory');
 
       for (const p of [
         '/', '/main.js', '/gallery-math.js',
+        '/sky.js', '/garden.js', '/meridian.svg',
+        '/assets/cormorant-garamond.woff2', '/assets/cormorant-OFL.txt',
+        '/assets/afterglow.webp', '/assets/lroc-color.jpg',
+        '/assets/mossy-rock.webp', '/assets/mossy-rock-normal.webp',
+        '/assets/sky-garden.glb',
+        ...demo.photos.map(photo => photo.src),
         '/vendor/three/three.module.js',
         '/vendor/three/three.core.js',
         '/vendor/three-addons/loaders/GLTFLoader.js',
@@ -72,13 +94,12 @@ test('the packed tarball installs and serves the app end to end', { timeout: 120
         assert.equal(res.status, 200, `${p} serves from the installed package`);
         await res.arrayBuffer();
       }
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) {
-        const exited = once(child, 'exit');
-        child.kill();
-        await exited;
-      }
-    }
+    });
+
+    await withInstalledGallery(tmp, ['--dir=missing'], async (base) => {
+      const data = await (await fetch(`${base}/api/photos`)).json();
+      assert.deepEqual(data.photos, [], 'keeps an explicitly selected missing directory empty');
+    });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

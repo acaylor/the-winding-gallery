@@ -5,7 +5,7 @@
 **Your photographs, hung along an endless winding sky-path.**
 
 A fantasy 3D photo gallery in the browser. Point it at any directory of
-photos and walk a moonlit cobblestone causeway adrift among floating
+photos and walk a lantern-lit flagstone causeway among floating
 islands — every photograph becomes a gold-framed *plate* on its own
 plinth, lit by lanterns and fireflies, with a brass plaque bearing its
 name. The path winds and climbs forever, cycling through your collection
@@ -20,7 +20,7 @@ as you go.
 ![pnpm](https://img.shields.io/badge/pnpm-12-f69220?logo=pnpm&logoColor=white)
 ![Three.js](https://img.shields.io/badge/three.js-r187-8b5cf6)
 
-<img src="https://acaylor.github.io/the-winding-gallery/screenshots/the-path.jpg" alt="The winding cobblestone causeway at night above a sea of moonlit mist, plates glowing along the path" width="820">
+<img src="https://acaylor.github.io/the-winding-gallery/screenshots/the-path.jpg" alt="A flower-lined bridge winds past framed paintings toward a glowing arch above sunset clouds" width="820">
 
 </div>
 
@@ -37,12 +37,10 @@ place you can *walk through*:
 - **An endless path.** The causeway is generated ahead of you and
   dissolved behind you, winding and gently climbing forever. When the
   collection runs out, it begins again — the gallery never ends.
-- **A place, not a page.** Real CC0 surfaces (mossy cobblestones, rock,
-  bark from [ambientCG](https://ambientcg.com)), Blender-authored layered
-  islands and original Blender-authored bronze lanterns and carved pedestals — under moonlight and
-  moon-shadow, blooming lantern flames, an aurora and a milky-way band,
-  fireflies, windswept Blender mountain pines with distance-based detail on the drifting
-  islands, and a breathing sea of moonlit cloud below the path.
+- **Above the clouds.** Watch paper lanterns drift past the observatory
+  and waterfalls disappear into the cloud deck. Follow the bellflowers
+  and brass footlights to the next arch. The Blender models, sky, lunar
+  map and lettering all load locally.
 - **Wings & waygates.** Subfolders become *wings* of the gallery: each
   hangs together on the path, announced by a stone waygate carved with
   its name. Press **M** for the Wayfarer's Map and step to any wing.
@@ -51,10 +49,10 @@ place you can *walk through*:
 
 | Walking the path | Beholding a plate |
 | --- | --- |
-| <img src="https://acaylor.github.io/the-winding-gallery/screenshots/lantern.jpg" alt="A lantern burns over the path" width="400"> | <img src="https://acaylor.github.io/the-winding-gallery/screenshots/behold.jpg" alt="Beholding a plate up close, with its plaque panel" width="400"> |
+| <img src="https://acaylor.github.io/the-winding-gallery/screenshots/lantern.jpg" alt="A lantern beside the bridge overlooks the floating observatory" width="400"> | <img src="https://acaylor.github.io/the-winding-gallery/screenshots/behold.jpg" alt="A framed aurora photograph with its title and plate number below the frame" width="400"> |
 
 <div align="center">
-<img src="https://acaylor.github.io/the-winding-gallery/screenshots/veil.jpg" alt="The entrance veil" width="640">
+<img src="https://acaylor.github.io/the-winding-gallery/screenshots/veil.jpg" alt="The Monet exhibition entrance above the clouds, with options to walk or take a guided tour" width="640">
 </div>
 
 ## 🚀 Quick start
@@ -65,6 +63,9 @@ for fnm/asdf/mise). Development uses [pnpm](https://pnpm.io).
 ```sh
 pnpm install
 
+# explore the built-in Monet exhibition on a fresh install
+pnpm start
+
 # hang your own photographs (jpg, png, webp, gif, avif, bmp — scanned recursively)
 pnpm start -- ~/Pictures/landscapes
 
@@ -73,7 +74,11 @@ pnpm run samples
 pnpm start
 ```
 
-Then open **http://localhost:4173** and *step onto the path*.
+Open **http://localhost:4173** and choose **Enter gallery** or **Take a guided tour**.
+With no directory argument, the server looks for `photos/`. If that folder
+is missing, it shows six Monet paintings from the Art Institute of Chicago.
+Open [the starter exhibition](http://localhost:4173/?demo) at any time with
+`?demo`. Your own photos stay separate.
 
 Or install globally and point it anywhere:
 
@@ -87,9 +92,11 @@ winding-gallery ~/Pictures/landscapes --port=4173
 | Input | Action |
 | --- | --- |
 | **Click** | take hold of the view (pointer lock) |
-| **W A S D** / arrows | walk · **Shift** to hurry |
+| **W A S D** / arrows | walk with or without pointer lock · **Shift** to hurry |
 | **Mouse** | look around |
 | **Scroll** | glide along the path — works even without clicking in |
+| **Swipe** | glide forward or back, or drag sideways to turn |
+| **Tap a photo** | see the image up close, then tap to return |
 | **E** or **Click** on a plate | behold it — the view flies up close, with its name and number |
 | **Esc** / **E** / click | return to the path |
 | **T** | the **Keeper's Tour** — a wisp leads a self-playing exhibition, plate to plate; any key hands the path back to you |
@@ -104,14 +111,15 @@ winding-gallery ~/Pictures/landscapes --port=4173
   `node_modules` — **no build step**.
 - The path is a heading integrated over gentle overlapping sine
   curvatures (`public/gallery-math.js`), so it wanders and climbs forever
-  with broad local turns. Segments of causeway — cobblestones, curbs,
+  with broad local turns. Segments of causeway — flagstones, curbs,
   plinths, lanterns, arches, drifting rocks — are built ahead of you and
   dissolved behind you.
 - Plates cycle through your collection endlessly. Photos are decoded
   off-thread, downscaled to 2048 px, and reference-counted so an infinite
   walk stays lean. Plate numbering is in Roman numerals, as is proper for
   a wizard's collection.
-- Bundled art is CC0 or original MIT-licensed work — see [ASSETS.md](ASSETS.md).
+- [ASSETS.md](ASSETS.md#asset-policy) covers the asset policy, credits,
+  licenses and Blender rebuild commands.
 
 ## 🧪 Development
 
@@ -145,4 +153,6 @@ when.
 
 ## 📜 License
 
-[MIT](LICENSE). Bundled assets and their licenses are catalogued in [ASSETS.md](ASSETS.md).
+The code and original project artwork use the [MIT license](LICENSE).
+[ASSETS.md](ASSETS.md) lists credits and terms for the CC0 models and
+textures, public-domain paintings, NASA imagery, font and generated sky.

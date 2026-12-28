@@ -72,12 +72,14 @@ export function skyGarden(kit, { pathFrame, width, length, mossMap, mossNormal, 
   }
   const part = name => meshes.get(name);
   part('observatory').material.map = limestoneColor;
+  part('observatory').material.color.setScalar(2.25);
   const rock = part('crag').material;
   rock.map = mossMap;
+  rock.color.setScalar(3.4);
   rock.normalMap = mossNormal;
   rock.normalScale.setScalar(.7);
   const light = new THREE.MeshBasicMaterial({ vertexColors: true,
-    color: new THREE.Color(3.1, 2.3, 1.6) });
+    color: new THREE.Color(2.3, 1.69, 1.13) });
   for (const name of ['windows', 'shade', 'arch-drops', 'orbit-star']) part(name).material = light;
   const bloom = part('petals-0').material;
   bloom.emissive.setHex(0x7c58e7);
@@ -203,4 +205,84 @@ export function skyGarden(kit, { pathFrame, width, length, mossMap, mossNormal, 
     pathFrame(start+length/2, seg.center, tan, side);
   }
   return { place, arch, update(t) { time.value = t; } };
+}
+
+// A separate kit keeps the bridge garden available if these assets fail to load.
+export function skyLandmarks(kit, { pathFrame, length, limestoneColor }) {
+  if (!kit) return null;
+  const parts = {
+    balloon: ['balloon', 'burner'],
+    mill: ['mill', 'mill-windows', 'sails'],
+    aqueduct: ['aqueduct', 'beacons'],
+  };
+  const models = {};
+  const light = new THREE.MeshBasicMaterial({
+    vertexColors: true, color: new THREE.Color(2.4, 1.58, .95),
+  });
+  for (const [name, names] of Object.entries(parts)) {
+    const model = new THREE.Group();
+    model.name = name;
+    for (const part of names) {
+      const mesh = kit.getObjectByName(part);
+      if (!mesh?.isMesh || !mesh.geometry?.attributes.color || !mesh.material?.isMeshStandardMaterial) {
+        console.warn(`Missing or invalid landmark "${part}". Continuing without the landmarks.`);
+        return null;
+      }
+      const copy = mesh.clone();
+      copy.castShadow = copy.receiveShadow = false;
+      if (['burner', 'mill-windows', 'beacons'].includes(part)) copy.material = light;
+      else if (part === 'aqueduct' || part === 'mill') {
+        copy.material.map = limestoneColor;
+        copy.material.color.setScalar(3.05);
+      } else copy.material.color.setScalar(part === 'balloon' ? 1.72 : 1.25);
+      if (part === 'sails') copy.position.set(0, 7.8, 3.4);
+      model.add(copy);
+    }
+    models[name] = model;
+  }
+
+  // Compose the entrance between the observatory, title and first frame.
+  const opening = new Map([
+    [2, { name: 'mill', position: [57, 4.5, -42], yaw: -.89, scale: .81 }],
+    [3, { name: 'balloon', position: [2.8, 12, -54], yaw: .54, scale: 1.06 }],
+    [5, { name: 'aqueduct', position: [-29, 6, -99], yaw: .72, scale: .96 }],
+    [6, { name: 'balloon', position: [49, 20, -86], yaw: -.2, scale: .7 }],
+  ]);
+  const from = new THREE.Vector3(), to = new THREE.Vector3();
+  const tangent = new THREE.Vector3(), side = new THREE.Vector3();
+
+  return function place(seg) {
+    const { idx } = seg;
+    const view = opening.get(idx);
+    const island = idx % 6 === 5;
+    const flight = idx % 4 === 2;
+    if (!view && !island && !flight) return;
+    const name = view?.name ?? (flight ? 'balloon' : idx % 12 === 5 ? 'aqueduct' : 'mill');
+    const obj = models[name].clone();
+    const rng = seededRand(idx * 953 + 37);
+    if (view) {
+      obj.position.fromArray(view.position);
+      obj.rotation.y = view.yaw;
+      obj.scale.setScalar(view.scale);
+    } else {
+      // Use the broad direction of travel so a sharp bend can't swing the
+      // islands over the path. Place them opposite the nearest garden tower.
+      const s = (idx + .5) * length;
+      pathFrame(s - 36, from, tangent, side);
+      pathFrame(s + 36, to, tangent, side);
+      tangent.subVectors(to, from).setY(0).normalize();
+      side.set(-tangent.z, 0, tangent.x);
+      const bank = Math.round((idx - 1) / 7) % 2 ? -1 : 1;
+      const offset = flight ? 17 + rng()*13 : 53 + rng()*9;
+      obj.position.lerpVectors(from, to, .5).addScaledVector(side, bank * offset);
+      obj.position.y += flight ? 13 + rng()*9 : rng()*8 - 2;
+      obj.scale.setScalar(flight ? .68 + rng()*.54 : .88 + rng()*.21);
+      obj.rotation.y = Math.atan2(-tangent.x, -tangent.z) - bank * .8;
+    }
+    if (name === 'mill') seg.sails = obj.getObjectByName('sails');
+    seg.group.add(obj);
+    seg.bobbers.push({
+      obj, base: obj.position.y, amp: name === 'balloon' ? 1.06 : .34, phase: rng()*6,
+    });
+  };
 }

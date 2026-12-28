@@ -1,7 +1,8 @@
 // ✦ The Winding Gallery ✦
 // An endless winding sky-path hung with your photographs.
 import * as THREE from 'three';
-import { skyGarden } from './garden.js';
+import { photoCache } from './photos.js';
+import { skyGarden, skyLandmarks } from './garden.js';
 import { buildSky, moonDirection as MOON_DIR } from './sky.js';
 import { GLTFLoader } from '/vendor/three-addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/vendor/three-addons/libs/meshopt_decoder.module.js';
@@ -25,7 +26,6 @@ const BEHIND = 40;           // metres kept behind
 const EYE = 1.7;
 const WALK_SPEED = 7.5;
 const MAX_LAT = PATH_W / 2 - 0.6;
-const TEX_MAX = 2048;
 
 const COL = {
   night: 0x0b0e1c,
@@ -96,7 +96,8 @@ const gl = renderer.getContext();
 // The composer holds several half-float surfaces. Budget the physical
 // pixel count so a high-DPI display cannot multiply every pass by four.
 function pixelRatio() {
-  return Math.min(devicePixelRatio, 2, Math.sqrt(2560 * 1440 / (innerWidth * innerHeight)));
+  const pixels = LOW_FX ? 2560 * 1440 : 3840 * 2160;
+  return Math.min(devicePixelRatio, 2, Math.sqrt(pixels / (innerWidth * innerHeight)));
 }
 renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
@@ -155,13 +156,13 @@ if (!LOW_FX) {
   composer.addPass(gtao);
   // Only emitters should bloom. The photographs peak at 1 in linear space.
   composer.addPass(new UnrealBloomPass(
-    new THREE.Vector2(innerWidth, innerHeight), 0.23, 0.46, 1.15));
+    new THREE.Vector2(innerWidth, innerHeight), 0.15, 0.36, 1.24));
   // A restrained vignette. Keep dark stone clean: linear HDR grain was
   // amplified by the output transform and obscured the surface detail.
   const gradePass = new ShaderPass({
     uniforms: {
       tDiffuse: { value: null },
-      uVignette: { value: 0.22 },
+      uVignette: { value: 0.14 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -200,12 +201,10 @@ if (!LOW_FX) {
   moonLight.shadow.normalBias = 0.08;
 }
 
-// a cool fill from the moonless side, raised so off-path silhouettes keep
-// their shape and gain a legible moon-blue edge against the sky instead
-// of collapsing to black. Lifted a touch overhead so it catches the top
-// arris of curbs, arches and posts.
-const rimLight = new THREE.DirectionalLight(0x8598bc, 0.65);
-rimLight.position.set(0.55, 0.45, 0.6);
+// Warm fill catches the edges of the curbs and lights the islands
+// from the sunset side of the sky.
+const rimLight = new THREE.DirectionalLight(0xffcab1, .82);
+rimLight.position.set(-.58, .3, .68);
 scene.add(rimLight);
 
 // A soft bounce from the walkway, without drawing another six shadow maps.
@@ -219,7 +218,7 @@ scene.add(skyGroup);
 // stars — varied in size, brightness and colour temperature, only some
 // of them breathing (a sky where every point pulses in unison reads fake)
 {
-  const N = 1600;
+  const N = 4200;
   const pos = new Float32Array(N * 3);
   const phase = new Float32Array(N);
   const size = new Float32Array(N);
@@ -234,7 +233,7 @@ scene.add(skyGroup);
     pos.set([v.x, v.y, v.z], i * 3);
     phase[i] = Math.random() * Math.PI * 2;
     // a power law: mostly faint pinpricks, a rare few large and brilliant
-    size[i] = 1.2 + Math.pow(Math.random(), 4) * 2.8;
+    size[i] = .95 + Math.pow(Math.random(), 5) * 2.6;
     bright[i] = 0.38 + Math.pow(Math.random(), 1.7) * 0.95;
     // a minority carry a temperature: warm amber giants, cool blue stars
     const tk = Math.random();
@@ -254,9 +253,10 @@ scene.add(skyGroup);
   g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
   const starMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uScale: { value: Math.max(1, canvas.height / 1180) } },
     vertexShader: `
       attribute float aPhase; attribute float aSize;
+      uniform float uScale;
       attribute float aBright; attribute float aTwk; attribute vec3 aColor;
       varying float vA; varying vec3 vColor;
       uniform float uTime;
@@ -267,7 +267,7 @@ scene.add(skyGroup);
         vA = aBright * tw * smoothstep(130.0, 540.0, position.y);
         vColor = aColor;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = aSize;
+        gl_PointSize = aSize * uScale;
       }`,
     fragmentShader: `
       varying float vA; varying vec3 vColor;
@@ -366,33 +366,13 @@ const skirtMat = new THREE.MeshStandardMaterial({
 const barkMat = new THREE.MeshStandardMaterial({
   map: barkColor, normalMap: barkNormal, roughness: 1,
 });
-// real gilding: full metal under varied roughness, so lantern-light
-// slides across the molding in streaks instead of one even sheen
-const goldRoughTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = '#575757';
-  g.fillRect(0, 0, 128, 128);
-  g.globalAlpha = 0.35;
-  for (let i = 0; i < 240; i++) {
-    const v = 60 + Math.floor(Math.random() * 95);
-    g.fillStyle = `rgb(${v},${v},${v})`;
-    const w = 3 + Math.random() * 24;
-    g.fillRect(Math.random() * 128, Math.random() * 128, w, w * (0.25 + Math.random()));
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-})();
+// Satin gold. The molding's vertex colors darken the recessed fillets.
 const goldMat = new THREE.MeshStandardMaterial({
-  color: 0xd8ab3c, metalness: 1.0, roughness: 0.9,
-  roughnessMap: goldRoughTex, emissive: 0x2c1f06, envMapIntensity: 1.25,
+  color: 0xe1bb70, metalness: .66, roughness: .64,
+  emissive: 0x251908, envMapIntensity: .68,
 });
 const frameMat = goldMat.clone();
 frameMat.vertexColors = true;
-frameMat.metalness = .78;
-frameMat.envMapIntensity = 1.3;
 const flameMat = new THREE.MeshBasicMaterial({ color: hotColor(COL.flame, 2.2) });
 
 // standing stones darken toward the ground they meet — baked into the
@@ -624,10 +604,12 @@ function heightFogify(mat) {
       .replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nvarying float wgFogY;')
       .replace('#include <fog_fragment>', `#ifdef USE_FOG
         // ~1.0 at the walker's own height, swelling below, thinning above
-        float wgSink = mix(2.4, 0.45, smoothstep(-16.0, 8.0, wgFogY - cameraPosition.y));
-        float wgFogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * wgSink);
+        float wgSink = mix(2.0, 0.48, smoothstep(-14.0, 7.0, wgFogY - cameraPosition.y));
+        // Leave the near islands in clear air. The lower crags reach the mist first.
+        float wgDepth = max(vFogDepth - 29.0, 0.0) * fogDensity;
+        float wgFogFactor = 1.0 - exp(-wgDepth * wgDepth * wgSink);
         // Objects below the path sink into the blue cloud shadows.
-        vec3 wgHaze = mix(vec3(.10, .095, .275), fogColor,
+        vec3 wgHaze = mix(vec3(.085, .083, .23), fogColor * vec3(.8, .82, .95),
           smoothstep(-15., -1., wgFogY - cameraPosition.y));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, wgHaze, wgFogFactor);
       #endif`);
@@ -1090,6 +1072,7 @@ function makeMountainPine(rand, disposables) {
 
 // ───────────────────────────────────────── Blender-authored gallery props ──
 let garden = null;
+let placeLandmarks = null;
 let lanternProto = null;
 let plinthProto = null;
 let frameCornerProto = null;
@@ -1112,8 +1095,17 @@ async function loadGalleryProps() {
         for (const mat of [o.material].flat()) {
           // A kit may share one material across several meshes. Patch its shader once.
           if (foggedMaterials.has(mat)) continue;
-          if (mat.name === 'Honey opal') mat.emissiveIntensity = 4;
-          if (name === 'gallery-plinth') mat.roughness = Math.max(mat.roughness, .66);
+          if (mat.name === 'Honey opal') {
+            mat.emissiveIntensity = 1.3;
+            mat.color.setHex(0x824013);
+          }
+          if (mat.metalness > 0) {
+            mat.roughness = Math.max(mat.roughness, .65);
+            mat.metalness = Math.min(mat.metalness, .58);
+          }
+          for (const map of [mat.map, mat.normalMap, mat.roughnessMap]) {
+            if (map) map.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+          }
           heightFogify(mat);
           foggedMaterials.add(mat);
         }
@@ -1124,11 +1116,16 @@ async function loadGalleryProps() {
       return null;
     }
   };
-  let pavingKit, pineKit, gardenKit;
-  [lanternProto, plinthProto, archProto, waygateProto, pavingKit, pineKit, frameCornerProto, gardenKit] = await Promise.all([
-    load('keeper-lantern'), load('gallery-plinth'),
-    load('gallery-arch'), load('gallery-waygate'), load('gallery-paving'), load('gallery-pines'), load('gallery-frame-corner'), load('sky-garden'),
+  let pavingKit, pineKit, gardenKit, landmarkKit;
+  [
+    lanternProto, plinthProto, archProto, waygateProto, pavingKit,
+    pineKit, frameCornerProto, gardenKit, landmarkKit,
+  ] = await Promise.all([
+    load('keeper-lantern'), load('gallery-plinth'), load('gallery-arch'), load('gallery-waygate'),
+    load('gallery-paving'), load('gallery-pines'), load('gallery-frame-corner'),
+    load('sky-garden'), load('sky-landmarks'),
   ]);
+  placeLandmarks = skyLandmarks(landmarkKit, { pathFrame, length: SEG_LEN, limestoneColor });
   garden = skyGarden(gardenKit, { pathFrame, width: PATH_W, length: SEG_LEN, mossMap, mossNormal, limestoneColor, glowTex });
   if (frameCornerProto) {
     frameCornerProto.updateMatrixWorld(true);
@@ -1157,7 +1154,7 @@ async function loadGalleryProps() {
       // Bake Blender's Y-up conversion and remove studio layout offsets once.
       const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
       geometry.center();
-      o.material.roughness = .58;
+      o.material.roughness = 1;
       o.material.color.setHex(0xb6bad1);
       o.material.normalScale.setScalar(.34);
       target.push({ geometry, material: o.material });
@@ -1196,78 +1193,10 @@ let worldReady = false;        // don't build segments until the plate list arri
 function wingDisplay(name) {
   return name ? displayName({ name }) : 'the entrance hall';
 }
-const texCache = new Map();    // src -> { promise, tex, refs }
-const loadQueue = [];
-let loadsActive = 0;
-
-function acquireTexture(src) {
-  let entry = texCache.get(src);
-  if (!entry) {
-    entry = { refs: 0, tex: null, promise: null };
-    entry.promise = new Promise((resolve, reject) => {
-      loadQueue.push({ src, entry, resolve, reject });
-      pumpLoads();
-    });
-    texCache.set(src, entry);
-  }
-  entry.refs++;
-  return entry;
-}
-function releaseTexture(src) {
-  const entry = texCache.get(src);
-  if (!entry) return;
-  entry.refs--;
-  if (entry.refs <= 0) {
-    texCache.delete(src);
-    entry.dead = true;
-    if (entry.tex) {
-      entry.tex.dispose();
-      entry.tex.image.close();
-    }
-  }
-}
-function pumpLoads() {
-  while (loadsActive < 3 && loadQueue.length) {
-    const job = loadQueue.shift();
-    loadsActive++;
-    loadOne(job).finally(() => { loadsActive--; pumpLoads(); });
-  }
-}
-async function loadOne({ src, entry, resolve, reject }) {
-  if (entry.dead) return resolve(null);
-  let bmp;
-  try {
-    const response = await fetch(src);
-    if (!response.ok) throw new Error(`Photo request failed: ${response.status}`);
-    const blob = await response.blob();
-    bmp = await createImageBitmap(blob, { imageOrientation: 'flipY' });
-    const maxDim = Math.max(bmp.width, bmp.height);
-    if (maxDim > TEX_MAX) {
-      const k = TEX_MAX / maxDim;
-      const small = await createImageBitmap(bmp, {
-        resizeWidth: Math.max(1, Math.round(bmp.width * k)),
-        resizeHeight: Math.max(1, Math.round(bmp.height * k)),
-        resizeQuality: 'high',
-      });
-      bmp.close();
-      bmp = small;
-    }
-    const tex = new THREE.Texture(bmp);
-    tex.flipY = false;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    tex.needsUpdate = true;
-    if (entry.dead) { tex.dispose(); bmp.close(); return resolve(null); }
-    entry.tex = tex;
-    resolve(tex);
-  } catch (err) {
-    bmp?.close();
-    reject(err);
-  }
-}
+const hangPhoto = photoCache(renderer.capabilities);
 
 // ───────────────────────────────────────── segments ──
-const segments = new Map();   // index -> { group, disposables[], photoSrcs[], bobbers[] }
+const segments = new Map();   // index -> { group, disposables[], plate, bobbers[] }
 const photoMeshes = [];       // raycast targets: [{ mesh, seg }]
 const _mossTint = new THREE.Color(0x4a6033);
 const _pos = new THREE.Vector3(), _tan = new THREE.Vector3(), _side = new THREE.Vector3();
@@ -1339,7 +1268,7 @@ function buildSegment(idx) {
   const rand = seededRand(idx * 7919);
   const s0 = idx * SEG_LEN;
   const group = new THREE.Group();
-  const seg = { group, disposables: [], photoSrcs: [], bobbers: [], lamps: [], idx };
+  const seg = { group, disposables: [], plate: null, bobbers: [], lamps: [], idx };
 
   // — flagstone floor ribbon, vertex-tinted —
   {
@@ -1599,11 +1528,8 @@ function buildSegment(idx) {
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
         map: glowTex, color: 0xd7b46a, transparent: true,
-        // real bloom carries the plate's glow now, so on the default pipeline
-        // this sprite-based halo is halved (it used to double up and swallow
-        // the plaques). LOW_FX has no composer, so this fake glow is its only
-        // one — keep the original strength there.
-        opacity: LOW_FX ? 0.3 : 0.16,
+        // Keep the halo behind the frame subtle enough to read the plaque.
+        opacity: LOW_FX ? .17 : .07,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
       })
     );
@@ -1639,19 +1565,18 @@ function buildSegment(idx) {
     };
     applyAspect(3, 2);
 
-    const entry = acquireTexture(photo.src);
-    seg.photoSrcs.push(photo.src);
-    entry.promise.then((tex) => {
-      if (!tex || seg.dead) return;
-      photoMat.map = tex;
-      photoMat.needsUpdate = true;
-      applyAspect(tex.image.width, tex.image.height);
-      photoMesh.userData.dims = `${tex.image.width} × ${tex.image.height}`;
+    seg.plate = hangPhoto(photo.src, texture => {
+      photoMat.map = texture;
+      if (photoMesh.userData.dims) return;
+      const { width, height } = texture.userData;
+      applyAspect(width, height);
+      photoMesh.userData.dims = `${width} × ${height}`;
       if (photoMesh === inspected) {
         fitPhoto(photoMesh);
         plateMeta.textContent = photoMesh.userData.dims + ' px';
       }
-    }).catch(() => {});
+    });
+    seg.disposables.push(seg.plate);
 
     // brass plaque with the photograph's name
     const plaque = makePlaque(displayName(photo));
@@ -1661,13 +1586,14 @@ function buildSegment(idx) {
 
     photoMesh.userData.photo = photo;
     photoMesh.userData.plate = photoIdx;
+    seg.photoMesh = photoMesh;
     photoMeshes.push({ mesh: photoMesh, segIdx: idx });
     // a soft warm light before the plate, so plinth and frame read at night
     seg.lamps.push({
       x: base.x - _side.x * sideSign * 1.4,
       y: base.y + 1.7,
       z: base.z - _side.z * sideSign * 1.4,
-      i: 10, phase: rand() * 9,
+      i: 6.5, phase: rand() * 9,
     });
     group.add(stand);
   }
@@ -1704,7 +1630,7 @@ function buildSegment(idx) {
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, color: hotColor(COL.flame, 1.7), transparent: true,
       // Low quality relies on this halo in place of bloom.
-      opacity: LOW_FX ? .58 : .32,
+      opacity: LOW_FX ? .4 : .2,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     glow.scale.setScalar(2.8);
@@ -1933,6 +1859,7 @@ function buildSegment(idx) {
   }
 
   garden?.place(seg);
+  placeLandmarks?.(seg);
   scene.add(group);
   segments.set(idx, seg);
 }
@@ -1965,14 +1892,15 @@ function moldedFrameGeometry(w, h) {
     for (let k = 0; k < P.length; k++) {
       const [xa, ya, xb, yb] = side(P[k][0]);
       pos.push(xa, ya, P[k][1], xb, yb, P[k][1]);
-      const shade = [0.48, .67, .93, 1, .53, .88, .62, .96, .65][k];
+      const shade = [0.48, .55, .85, 1, .19, .87, .33, .94, .48][k];
       colors.push(shade, shade*.97, shade*.90, shade*.97, shade*.94, shade*.88);
       const v = k / (P.length - 1);
       uv.push(0, v, 2, v);
     }
     for (let k = 0; k < P.length - 1; k++) {
       const a = base + k * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      // The profile travels from the back around the outside to the inner lip.
+      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -2013,8 +1941,9 @@ function gateNameMat(wingName) {
 
 function makePlaque(label) {
   const c = document.createElement('canvas');
-  c.width = 512; c.height = 96;
+  c.width = 1024; c.height = 192;
   const g = c.getContext('2d');
+  g.scale(2, 2);
   g.fillStyle = 'rgba(20,16,8,0.85)';
   roundRect(g, 2, 2, 508, 92, 12);
   g.fill();
@@ -2030,6 +1959,7 @@ function makePlaque(label) {
   g.fillText(label, 256, 50, 470);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(1.15, 0.216),
     new THREE.MeshBasicMaterial({ map: t, transparent: true })
@@ -2049,10 +1979,8 @@ function roundRect(g, x, y, w, h, r) {
 function disposeSegment(idx) {
   const seg = segments.get(idx);
   if (!seg) return;
-  seg.dead = true;
   scene.remove(seg.group);
   for (const d of seg.disposables) d.dispose?.();
-  for (const src of seg.photoSrcs) releaseTexture(src);
   for (let i = photoMeshes.length - 1; i >= 0; i--)
     if (photoMeshes[i].segIdx === idx) photoMeshes.splice(i, 1);
   segments.delete(idx);
@@ -2103,7 +2031,8 @@ const ffMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(2.5, 1.3, .28, a);
     }`,
 });
-scene.add(new THREE.Points(ffGeo, ffMat));
+const fireflies = new THREE.Points(ffGeo, ffMat);
+scene.add(fireflies);
 
 function updateFireflies(playerS, t) {
   for (let i = 0; i < FIREFLIES; i++) {
@@ -2155,7 +2084,7 @@ function updateLamps(t) {
     const light = lampPool[i];
     if (!_lampsByDist[i]) { light.intensity = 0; continue; }
     const lamp = _lampsByDist[i][1];
-    const base = lamp.i ?? 32;
+    const base = lamp.i ?? 21;
     light.position.set(lamp.x, lamp.y, lamp.z);
     light.intensity = base + base * 0.09 * Math.sin(t * 7 + lamp.phase) * Math.sin(t * 3.1 + lamp.phase * 2);
   }
@@ -2549,6 +2478,7 @@ addEventListener('resize', () => {
   composer?.setPixelRatio(pixelRatio());
   renderer.setSize(innerWidth, innerHeight);
   composer?.setSize(innerWidth, innerHeight);
+  skyGroup.userData.starMat.uniforms.uScale.value = Math.max(1, canvas.height / 1180);
 });
 
 // ───────────────────────────────────────── the Wayfarer's Map ──
@@ -2823,7 +2753,7 @@ async function boot() {
     const first = Math.floor(player.s / SEG_LEN);
     const initialPhotos = [...segments.values()]
       .filter(seg => Math.abs(seg.idx - first) <= 1)
-      .flatMap(seg => seg.photoSrcs.map(src => texCache.get(src).promise));
+      .map(seg => seg.plate?.ready);
     await Promise.race([Promise.allSettled(initialPhotos), new Promise(r => setTimeout(r, 1500))]);
     enterBtn.hidden = false;
     guidedBtn.hidden = !photos.length;
@@ -2860,6 +2790,7 @@ guidedBtn.onclick = () => enterGallery(true);
 let lastFrame = 0;
 let lastRender = 0;
 let frameFence = null;
+canvas.addEventListener('webglcontextlost', () => { frameFence = null; });
 let hoverTick = 0;
 
 // dev hook: lets tooling read the walker's state
@@ -2875,12 +2806,13 @@ window.__winding = () => ({
   mapOpen,
   sky: skyGroup.userData.sky ?? 'loading',
   garden: garden !== null,
+  landmarks: placeLandmarks !== null,
   fx: !LOW_FX,
 });
 
 function animate(now = 0) {
   requestAnimationFrame(animate);
-  if (!worldReady) return;
+  if (!worldReady || gl.isContextLost()) return;
   const dt = Math.min((now - lastFrame) / 1000, .05);
   lastFrame = now;
   const t = reducedMotion.matches ? 0 : now / 1000;
@@ -2956,11 +2888,15 @@ function animate(now = 0) {
   }
   if (hud.hidden && now - lastRender < 1000 / 30) return;
   lastRender = now;
-  updateFireflies(player.s, t);
+  fireflies.visible = !inspected;
+  if (fireflies.visible) updateFireflies(player.s, t);
 
   // bobbing rocks & flickering lantern glows
   for (const seg of segments.values()) {
+    seg.plate?.focus(inspected ? seg.photoMesh === inspected :
+      !LOW_FX && Math.abs(plateS(seg.idx, SEG_LEN) - player.s) < 7);
     if (seg.meadow) seg.meadow.visible = seg.center.distanceToSquared(camera.position) < 32 ** 2;
+    if (seg.sails) seg.sails.rotation.z = seg.idx * 1.7 + t * .24;
     for (const b of seg.bobbers) {
       if (b.amp > 0) b.obj.position.y = b.base + Math.sin(t * 0.5 + b.phase) * b.amp;
       if (b.flick) b.flick.opacity = b.opacity * (1 + 0.12 * Math.sin(t * 7 + b.phase) * Math.sin(t * 3.1 + b.phase * 2));

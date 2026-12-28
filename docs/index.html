@@ -152,10 +152,10 @@
   }
   .cta.gold {
     color: #1a1408;
-    background: linear-gradient(180deg, var(--gold-2), var(--gold));
-    box-shadow: 0 0 0 1px rgba(246, 217, 138, .5), 0 6px 34px rgba(224, 182, 74, .28);
+    background: #dfbf76;
+    box-shadow: 0 5px 20px rgba(0, 0, 0, .3);
   }
-  .cta.gold:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px rgba(246, 217, 138, .8), 0 10px 44px rgba(224, 182, 74, .5); color: #1a1408; }
+  .cta.gold:hover { transform: translateY(-2px); background: var(--gold-2); color: #1a1408; }
   .cta.ghost {
     color: var(--ink); border: 1px solid rgba(224, 182, 74, .45);
   }
@@ -167,12 +167,11 @@
     position: relative;
     padding: clamp(10px, 1.6vw, 18px);
     background:
-      linear-gradient(135deg, #f3d787 0%, #c9982f 22%, #8a6a24 47%, #e3bc55 72%, #a8802a 100%);
+      linear-gradient(135deg, #b49a64, #806539 50%, #a98c54);
     border-radius: 2px;
     box-shadow:
-      inset 0 0 0 1px rgba(255, 240, 200, .55),
-      0 24px 70px rgba(0, 0, 0, .65),
-      0 0 90px rgba(224, 182, 74, .12);
+      inset 0 0 0 1px rgba(255, 240, 200, .32),
+      0 16px 48px rgba(0, 0, 0, .5);
   }
   .frame::after { /* inner shadow lip where canvas meets gold */
     content: ""; position: absolute; inset: clamp(9px, 1.5vw, 17px);
@@ -195,7 +194,7 @@
     letter-spacing: .22em; color: var(--gold-2); display: block; margin-bottom: .1rem;
   }
 
-  .hero-plate { margin-top: 4.5rem; }
+  figure.hero-plate { margin-top: 4.5rem; }
 
   /* ── sections ── */
   section { padding: 5.5rem 0 2rem; }
@@ -229,6 +228,25 @@
   /* gallery grid */
   .plates-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem 2.2rem; margin-top: 3.2rem; }
   .plates-grid .wide { grid-column: 1 / -1; max-width: 860px; justify-self: center; }
+
+  .exhibition {
+    margin-top: 2.6rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: 2rem 1.6rem;
+  }
+  .exhibition a { text-align: center; text-decoration: none; }
+  .exhibition img {
+    width: 100%; height: auto; display: block;
+    border: 1px solid #a88a51; margin-bottom: .65rem;
+    box-shadow: 0 8px 24px #0005;
+  }
+  .exhibition a:hover img, .exhibition a:focus-visible img { border-color: var(--gold-2); }
+  .exhibition em { display: block; line-height: 1.3; }
+  .exhibition small { color: var(--ink-dim); }
+  @media (max-width: 720px) { .exhibition { grid-template-columns: 1fr 1fr; gap: 1.6rem 1rem; } }
+  @media (max-width: 480px) { .exhibition { grid-template-columns: 1fr; } }
 
   /* quick start */
   .spell {
@@ -312,6 +330,12 @@
     .hero { padding-top: 6rem; }
     nav.links a { margin-left: 1rem; letter-spacing: .1em; }
   }
+  @media (max-width: 580px) {
+    header.top { flex-direction: column; align-items: center; gap: .7rem; }
+    nav.links { display: flex; gap: 1.25rem; }
+    nav.links a { margin-left: 0; }
+    .hero { padding-top: 4rem; }
+  }
 </style>
 </head>
 <body>
@@ -344,12 +368,12 @@
   <p class="tagline">Your photographs, hung along an endless winding sky&#8209;path.</p>
   <div class="cta-row">
     <a class="cta gold" href="#quick-start">Step onto the path</a>
-    <a class="cta ghost" href="https://github.com/acaylor/the-winding-gallery">View the source</a>
+    <a class="cta ghost" href="#monet">View the paintings</a>
   </div>
 
   <figure class="plate hero-plate reveal">
-    <div class="frame"><img src="screenshots/hero-far.jpg" alt="A framed Monet painting and lanterns line a winding bridge beside a floating observatory at twilight" fetchpriority="high"></div>
-    <figcaption class="plaque"><span class="num">Plate I</span>the causeway, two hundred paces in</figcaption>
+    <div class="frame"><a href="screenshots/hero-far.jpg"><img src="screenshots/hero-far.jpg" width="3840" height="2160" alt="Monet’s Stacks of Wheat faces a floating observatory as striped balloons drift above the bridge" fetchpriority="high"></a></div>
+    <figcaption class="plaque"><span class="num">Plate I</span>at the entrance to the Monet exhibition</figcaption>
   </figure>
 </section>
 
@@ -403,52 +427,85 @@
 <section id="gallery">
   <p class="kicker">From the collection</p>
   <h2>Walk the gallery</h2>
+  <p class="lede">Follow the balloons past the observatory, windmills and floating aqueducts. Select a view to open the 4K screenshot.</p>
 
   <div class="plates-grid">
     <figure class="plate wide reveal">
-      <div class="frame"><img src="screenshots/vista.jpg" alt="The path curves away past plinths and lanterns toward a stone arch" loading="lazy"></div>
+      <div class="frame"><a href="screenshots/vista.jpg"><img src="screenshots/vista.jpg" width="3840" height="2160" alt="A lantern-lit arch frames the path beside a floating windmill" loading="lazy"></a></div>
       <figcaption class="plaque"><span class="num">Plate II</span>where the path turns beneath the arch</figcaption>
     </figure>
 
     <figure class="plate reveal">
-      <div class="frame"><img src="screenshots/lantern.jpg" alt="A glowing lantern beside the path overlooks the floating observatory" loading="lazy"></div>
+      <div class="frame"><a href="screenshots/lantern.jpg"><img src="screenshots/lantern.jpg" width="3840" height="2160" alt="A glowing lantern beside the path overlooks the floating observatory" loading="lazy"></a></div>
       <figcaption class="plaque"><span class="num">Plate III</span>a lantern keeps the crossing</figcaption>
     </figure>
 
     <figure class="plate reveal">
-      <div class="frame"><img src="screenshots/plate-aurora.jpg" alt="A framed aurora photograph glows on its plinth beside the path" loading="lazy"></div>
-      <figcaption class="plaque"><span class="num">Plate IV</span>aurora over the frozen firth</figcaption>
+      <div class="frame"><a href="screenshots/cliff-walk.jpg"><img src="screenshots/cliff-walk.jpg" width="3840" height="2160" alt="Monet’s Cliff Walk at Pourville on a plinth above the clouds" loading="lazy"></a></div>
+      <figcaption class="plaque"><span class="num">Plate IV</span>Cliff Walk at Pourville</figcaption>
     </figure>
 
     <figure class="plate reveal">
-      <div class="frame"><img src="screenshots/behold.jpg" alt="A plate up close with its name below the frame" loading="lazy"></div>
-      <figcaption class="plaque"><span class="num">Plate V</span>beholding — plate II of VIII</figcaption>
+      <div class="frame"><a href="screenshots/behold.jpg"><img src="screenshots/behold.jpg" width="3840" height="2160" alt="A close view of the brushwork in Monet’s Water Lilies" loading="lazy"></a></div>
+      <figcaption class="plaque"><span class="num">Plate V</span>Water Lilies, up close</figcaption>
     </figure>
 
     <figure class="plate reveal">
-      <div class="frame"><img src="screenshots/plate-amber.jpg" alt="An amber dusk photograph hangs beside the path start" loading="lazy"></div>
-      <figcaption class="plaque"><span class="num">Plate VI</span>amber dusk over the vale</figcaption>
+      <div class="frame"><a href="screenshots/stacks-of-wheat.jpg"><img src="screenshots/stacks-of-wheat.jpg" width="3840" height="2160" alt="Stacks of Wheat (Sunset, Snow Effect) in a satin gold frame" loading="lazy"></a></div>
+      <figcaption class="plaque"><span class="num">Plate VI</span>Stacks of Wheat (Sunset, Snow Effect)</figcaption>
     </figure>
 
     <figure class="plate wide reveal">
-      <div class="frame"><img src="screenshots/waygate.jpg" alt="A stone waygate carved with FELLS in gold spans the flagstone path" loading="lazy"></div>
-      <figcaption class="plaque"><span class="num">Plate VII</span>the waygate to the wing of fells</figcaption>
+      <div class="frame"><a href="screenshots/waygate.jpg"><img src="screenshots/waygate.jpg" width="3840" height="2160" alt="A stone waygate carved with GARDENS in gold spans the flagstone path" loading="lazy"></a></div>
+      <figcaption class="plaque"><span class="num">Plate VII</span>the waygate to the Gardens wing</figcaption>
     </figure>
 
     <figure class="plate reveal">
-      <div class="frame"><img src="screenshots/keepers-tour.jpg" alt="The keeper's tour beholds a glowing plate while its banner shows in the HUD" loading="lazy"></div>
-      <figcaption class="plaque"><span class="num">Plate VIII</span>the keeper leads the tour</figcaption>
+      <div class="frame"><a href="screenshots/keepers-tour.jpg"><img src="screenshots/keepers-tour.jpg" width="3840" height="2160" alt="The guided tour visits Houses of Parliament, London beside the aqueduct" loading="lazy"></a></div>
+      <figcaption class="plaque"><span class="num">Plate VIII</span>Houses of Parliament, London on the guided tour</figcaption>
     </figure>
 
     <figure class="plate reveal">
-      <div class="frame"><img src="screenshots/wayfarers-map.jpg" alt="The Wayfarer's Map overlay listing the wings of the gallery" loading="lazy"></div>
+      <div class="frame"><a href="screenshots/wayfarers-map.jpg"><img src="screenshots/wayfarers-map.jpg" width="3840" height="2160" alt="The Wayfarer's Map overlay listing the wings of the gallery" loading="lazy"></a></div>
       <figcaption class="plaque"><span class="num">Plate IX</span>the wayfarer's map, wings one step away</figcaption>
     </figure>
 
     <figure class="plate wide reveal">
-      <div class="frame"><img src="screenshots/veil.jpg" alt="The entrance to a gallery of six Claude Monet paintings" loading="lazy"></div>
+      <div class="frame"><a href="screenshots/veil.jpg"><img src="screenshots/veil.jpg" width="3840" height="2160" alt="The entrance to a gallery of six Claude Monet paintings" loading="lazy"></a></div>
       <figcaption class="plaque"><span class="num">Plate X</span>the veil, before you step through</figcaption>
     </figure>
+  </div>
+</section>
+
+<section id="monet">
+  <p class="kicker">The starter exhibition</p>
+  <h2>Claude Monet</h2>
+  <p class="lede">Six paintings from the <a href="https://www.artic.edu/open-access/open-access-images">Art Institute of Chicago</a>. Select a painting to open the full 3,000-pixel scan used in the gallery.</p>
+  <div class="exhibition">
+    <a href="monet/81545.webp">
+      <img src="monet/81545.webp" width="3000" height="1938" alt="Two stacks of wheat in a field of violet snow at sunset" loading="lazy" decoding="async">
+      <em>Stacks of Wheat (Sunset, Snow Effect)</em><small>1890–91</small>
+    </a>
+    <a href="monet/16568.webp">
+      <img src="monet/16568.webp" width="3000" height="2881" alt="Water lilies scattered across the blue and green reflections of a pond" loading="lazy" decoding="async">
+      <em>Water Lilies</em><small>1906</small>
+    </a>
+    <a href="monet/14620.webp">
+      <img src="monet/14620.webp" width="3000" height="2402" alt="Two figures on a grassy cliff above the sea at Pourville" loading="lazy" decoding="async">
+      <em>Cliff Walk at Pourville</em><small>1882</small>
+    </a>
+    <a href="monet/16584.webp">
+      <img src="monet/16584.webp" width="3000" height="2618" alt="The towers of Parliament through the mist over the Thames" loading="lazy" decoding="async">
+      <em>Houses of Parliament, London</em><small>1900–01</small>
+    </a>
+    <a href="monet/4783.webp">
+      <img src="monet/4783.webp" width="3000" height="1948" alt="Red poppies in a summer field near Giverny" loading="lazy" decoding="async">
+      <em>Poppy Field (Giverny)</em><small>1890–91</small>
+    </a>
+    <a href="monet/20545.webp">
+      <img src="monet/20545.webp" width="3000" height="2401" alt="Waves breaking against the rocks along the coast of Belle-Île" loading="lazy" decoding="async">
+      <em>Rocks at Port-Goulphar, Belle-Île</em><small>1886</small>
+    </a>
   </div>
 </section>
 
@@ -466,13 +523,12 @@
 
   <div class="spell reveal">
     <h4>From source</h4>
-    <button class="copy" data-copy="git clone https://github.com/acaylor/the-winding-gallery.git&#10;cd the-winding-gallery&#10;pnpm install&#10;pnpm run samples   # conjure 8 sample plates&#10;pnpm start -- ~/Pictures/landscapes">Copy</button>
+    <button class="copy" data-copy="git clone https://github.com/acaylor/the-winding-gallery.git&#10;cd the-winding-gallery&#10;pnpm install&#10;pnpm start">Copy</button>
     <pre><span class="c"># Node 26 LTS recommended</span>
 <span class="g">git</span> clone https://github.com/acaylor/the-winding-gallery.git
 <span class="g">cd</span> the-winding-gallery
 <span class="g">pnpm</span> install
-<span class="g">pnpm</span> run samples   <span class="c"># conjure 8 sample plates</span>
-<span class="g">pnpm</span> start -- ~/Pictures/landscapes</pre>
+<span class="g">pnpm</span> start   <span class="c"># opens the Monet exhibition on a fresh install</span></pre>
   </div>
 
   <p class="lede" style="margin-top:2rem">Open <a href="http://localhost:4173">your gallery</a> or visit the <a href="http://localhost:4173/?demo">built-in Monet exhibition</a>.</p>
@@ -510,7 +566,7 @@
     </div>
     <div class="rune-row reveal">
       <div class="r">ᚦ</div>
-      <p><strong>An infinite walk stays lean.</strong> Segments are built ahead and dissolved behind; photos decode off-thread, downscale to 2048&nbsp;px, and are reference-counted.</p>
+      <p><strong>A closer look.</strong> At default quality, the gallery renders up to 3840 × 2160 and loads up to 4096 pixels on a photograph’s longest edge as you approach. Distant frames share smaller previews. Low quality loads that detail only when you inspect a photograph.</p>
     </div>
     <div class="rune-row reveal">
       <div class="r">ᛟ</div>

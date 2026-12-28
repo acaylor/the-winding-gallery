@@ -9,6 +9,7 @@ How The Winding Gallery works, and why it is built the way it is.
  │  public/main.js        the world: path, segments, plates, tour      │
  │  public/sky.js         panorama, lunar projection and reflections  │
  │  public/garden.js      landmarks, planting, paper lights and falls │
+ │  public/photos.js      shared previews, detail textures and retries │
  │  public/gallery-math.js pure math (also imported by the test suite) │
  │  three.js (ESM import map → /vendor/three/…)                        │
  └──────────────▲───────────────────────────────────────────────────────┘
@@ -80,11 +81,16 @@ list; shared geometries/materials/textures are never disposed.
 
 **Plates.** Each segment hangs `photos[segIdx % photos.length]` — an
 endless gallery from a finite collection, deterministic per segment.
-Photos are fetched → `createImageBitmap` (decode off the main thread,
-pre-flipped) → downscaled to ≤ 2048 px → reference-counted in a texture
-cache keyed by URL; the count hitting zero disposes GPU memory. Frames
-are rebuilt to each photo's true aspect. Plaques are canvas textures. The
-camera refits the image on viewport changes and late image decodes.
+`photos.js` queues up to three preview decodes at a time. Repeated plates
+share a reference-counted texture of up to 1,536 px per URL. At default
+quality, a plate within 7 m loads a second texture at up to 4,096 px on
+the long edge. Inspection does this in both modes. The source image and
+GPU limit both sizes. Leaving focus cancels the request or frees the
+detail texture. Frames and camera framing follow the original aspect
+ratio, including late decodes and viewport changes. Dropped connections
+and server errors retry after 1 second, backing off to every 15 seconds,
+until the photo loads or its plates are gone. Missing and undecodable
+files are not retried.
 
 **Modes.** In `walk`, WASD and the arrow keys move along the path in
 `(s, lateral)` coordinates with or without pointer lock. Pointer lock enables
@@ -98,25 +104,29 @@ point light) leading the way. Any input hands control back.
 **Sky and lighting.** `sky.js` projects the cloud panorama and lunar map
 and bakes reflections with PMREM. The moon and nearest lamp cast shadows.
 Low quality keeps four of the six local lights and skips shadows and
-post-processing. Both modes cap the render surface at roughly 3.7 million
-pixels and poll a WebGL fence to avoid queuing frames on slower GPUs.
+post-processing. The pixel budget is 3840 × 2160 at default quality and
+2560 × 1440 at low quality. Both modes poll a WebGL fence to avoid
+queuing frames on slower GPUs.
 
 **Landmarks.** `garden.js` places the Blender observatory and star dial
 on alternating islands. Each segment owns its footlight and flower instance
 buffers. The flowers draw only within 32 m of the segment centre. Waterfalls
-share one geometry, material and time uniform across the walk.
+share one geometry, material and time uniform across the walk. A separate
+Blender kit adds balloons, windmills and aqueducts beyond the path.
+The moving sails and floating landmarks pause with reduced motion.
 
 After startup, `window.__winding()` reports `sky` as `panorama` or `gradient`
-and `garden` as a boolean. A missing panorama uses the gradient. A missing
-or incomplete garden kit leaves the path playable with `garden: false`.
+and reports `garden` and `landmarks` as independent booleans. A missing
+panorama uses the gradient. Either kit can be absent or incomplete
+without interrupting the walk.
 
 ## Testing strategy
 
 Four rings, cheapest first:
 
-1. **Pure units** (`gallery-math`, changelog extraction): invariants like
-   "local turns stay wider than the causeway" and "the tour never re-targets the
-   plate it stands at".
+1. **Units** (`gallery-math`, changelog extraction, photo loading with a
+   mocked network): invariants like "local turns stay wider than the
+   causeway" and "the tour never re-targets the plate it stands at".
 2. **HTTP integration**: real server on an ephemeral port — API shape,
    mime types, traversal rejection, vendor routes.
 3. **Packed-tarball install** (`test/install.test.js`): `npm pack` the
@@ -146,7 +156,9 @@ matches `package.json`, extracts release notes from `CHANGELOG.md`
 (`scripts/changelog-notes.js` — stable tags **fail the publish** if their
 section is missing; prereleases use *Unreleased*), publishes with
 provenance, then creates the GitHub release from those notes.
-`pages.yml` deploys `docs/` to GitHub Pages on pushes to `main`.
+`pages.yml` assembles `docs/`, the six bundled Monet scans and fresh
+4K screenshots for GitHub Pages. Capture uses the demo catalogue and
+temporary wings containing those same scans for the map and gate views.
 
 ## Repository layout
 
@@ -154,6 +166,7 @@ provenance, then creates the GitHub release from those notes.
 bin/cli.js                  CLI entry (`winding-gallery`)
 server.js                   HTTP server library + argv bootstrap
 public/                     the app (index.html, main.js, style.css)
+public/photos.js            shared previews and focused photo textures
 public/sky.js               panorama, lunar projection and reflections
 public/garden.js            garden kit, landmarks, planting and water
 public/meridian.svg         favicon and gallery emblem
@@ -163,7 +176,7 @@ assets/blender/             editable scenes and review renders
 scripts/make-sample-photos  dependency-free PNG conjurer
 scripts/changelog-notes.js  Keep-a-Changelog → release-notes extractor
 test/                       node --test suite (units, HTTP, tarball, changelog)
-docs/                       GitHub Pages site + screenshots
+docs/                       GitHub Pages source
 .github/workflows/          ci.yml · publish.yml · pages.yml
 CHANGELOG.md                Keep a Changelog (drives release notes)
 MILESTONES.md               development chronicle

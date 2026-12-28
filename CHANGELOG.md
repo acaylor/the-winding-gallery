@@ -10,6 +10,38 @@ whatever stands in **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+
+- Striped hot air balloons, windmills with turning sails and tree-lined
+  aqueducts along the path, with editable Blender models.
+- A full-size Monet exhibition on the project site and in the README.
+
+### Changed
+
+- Raised the default rendering budget to 4K. Nearby and inspected
+  photographs now load up to 4,096 pixels on the long edge. Low quality
+  loads this detail only for an inspected photograph.
+- Walking previews are now up to 1,536 pixels on the long edge, down from
+  2,048, in both quality modes.
+- Softened reflections on the frames and stonework and reduced lantern bloom.
+- Replaced the cool fill light with a warm one, cleared the fog around
+  nearby islands and increased the stars from 1,600 to 4,200. Dimmed the
+  Moon, lightened the vignette and brightened the observatory and its crag.
+- Fireflies are hidden while a photograph is inspected.
+- Replaced all six Monet reproductions with 3,000-pixel-wide museum scans.
+  The site captures the gallery in 4K using these paintings.
+
+### Fixed
+
+- Photographs that fail to load because of a dropped connection or server
+  error now retry instead of staying blank until the page is reloaded.
+- Frame moldings now face the viewer. Their triangles were wound backwards,
+  which hid the front of the molding.
+
+### Removed
+
+- Three obsolete gallery screenshots from the Blender source directory.
+
 ## [0.8.0] - 2026-12-18
 
 ### Added

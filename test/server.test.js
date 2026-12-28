@@ -106,6 +106,22 @@ test('the Monet exhibition is local and leaves the selected photos alone', async
   assert.deepEqual(fs.readdirSync(photoDir), ['plate.png']);
 });
 
+test('Pages and the README show and link the full-size gallery scans', async () => {
+  const { photos } = await (await fetch(`${base}/api/photos?demo`)).json();
+  const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const site = fs.readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
+  for (const { src } of photos) {
+    const image = fs.readFileSync(new URL(`../public${src}`, import.meta.url));
+    // Simple lossy WebP stores the VP8 frame width in the low 14 bits.
+    assert.equal(image.toString('ascii', 12, 16), 'VP8 ');
+    assert.ok((image.readUInt16LE(26) & 0x3fff) >= 3000, src);
+    for (const [page, file] of [[readme, `public${src}`], [site, `monet/${path.basename(src)}`]]) {
+      assert.ok(page.includes(`src="${file}"`), `Missing image for ${file}`);
+      assert.ok(page.includes(`href="${file}"`), `Missing full-size link for ${file}`);
+    }
+  }
+});
+
 test('serves the exhibition typeface as WOFF2', async () => {
   const font = await fetch(`${base}/assets/cormorant-garamond.woff2`);
   assert.equal(font.headers.get('content-type'), 'font/woff2');

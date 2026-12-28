@@ -10,6 +10,8 @@ whatever stands in **Unreleased**.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
 ### Added
 
 - Striped hot air balloons, windmills with turning sails and tree-lined
@@ -340,7 +342,8 @@ whatever stands in **Unreleased**.
   versions, npm publishing via OIDC trusted publishing, and the official
   site on GitHub Pages.
 
-[Unreleased]: https://github.com/acaylor/the-winding-gallery/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/acaylor/the-winding-gallery/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.5.0...v0.6.0

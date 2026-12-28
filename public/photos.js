@@ -2,6 +2,44 @@
 // plate or the one being inspected needs a second, full-detail bitmap.
 import * as THREE from 'three';
 
+const MAX_RETRY_DELAY = 15000;
+
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const stop = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
+// A dropped connection or busy server may recover, so keep trying while the
+// plate still wants its photo. Missing and undecodable files fail for good.
+async function withRetry(src, signal, load) {
+  for (let delay = 1000; ; delay = Math.min(delay * 2, MAX_RETRY_DELAY)) {
+    try {
+      return await load();
+    } catch (error) {
+      if (signal.aborted || !error.retryable) throw error;
+      if (delay === 1000) console.warn('Retrying', src, error);
+      await pause(delay, signal);
+    }
+  }
+}
+
+async function download(src, signal) {
+  let status;
+  try {
+    const response = await fetch(src, { signal });
+    status = response.status;
+    if (!response.ok) throw new Error(`Photo request failed: ${status}`);
+    return await response.blob();
+  } catch (error) {
+    // Without an error status, the connection failed before or during the body.
+    const retryable = !(status >= 400 && status < 500) || status === 408 || status === 429;
+    throw Object.assign(new Error(error.message, { cause: error }), { retryable });
+  }
+}
+
 export function photoCache(capabilities) {
   const previewSize = Math.min(1536, capabilities.maxTextureSize);
   const detailSize = Math.min(4096, capabilities.maxTextureSize);
@@ -11,9 +49,7 @@ export function photoCache(capabilities) {
   let active = 0;
 
   async function decode(src, size, signal) {
-    const response = await fetch(src, { signal });
-    if (!response.ok) throw new Error(`Photo request failed: ${response.status}`);
-    const blob = await response.blob();
+    const blob = await download(src, signal);
     signal.throwIfAborted();
     let bitmap = await createImageBitmap(blob, { imageOrientation: 'flipY' });
     const { width, height } = bitmap;
@@ -53,14 +89,19 @@ export function photoCache(capabilities) {
     }
   }
 
+  function loadPreview(src, signal) {
+    return new Promise((resolve, reject) => {
+      queue.push({ src, signal, resolve, reject });
+      pump();
+    });
+  }
+
   return function hangPhoto(src, display) {
     let entry = previews.get(src);
     if (!entry) {
       const controller = new AbortController();
-      const ready = new Promise((resolve, reject) => {
-        queue.push({ src, signal: controller.signal, resolve, reject });
-        pump();
-      });
+      const { signal } = controller;
+      const ready = withRetry(src, signal, () => loadPreview(src, signal));
       entry = { refs: 0, ready, controller };
       previews.set(src, entry);
     }
@@ -74,7 +115,7 @@ export function photoCache(capabilities) {
       if (Math.max(width, height) <= previewSize || detailSize <= previewSize) return;
       request = new AbortController();
       const { signal } = request;
-      decode(src, detailSize, signal).then(texture => {
+      withRetry(src, signal, () => decode(src, detailSize, signal)).then(texture => {
         if (signal.aborted) return texture.dispose();
         detail = texture;
         display(detail);

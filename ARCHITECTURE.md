@@ -9,6 +9,7 @@ How The Winding Gallery works, and why it is built the way it is.
  │  public/main.js        the world: path, segments, plates, tour      │
  │  public/sky.js         panorama, lunar projection and reflections  │
  │  public/garden.js      landmarks, planting, paper lights and falls │
+ │  public/photos.js      shared previews, detail textures and retries │
  │  public/gallery-math.js pure math (also imported by the test suite) │
  │  three.js (ESM import map → /vendor/three/…)                        │
  └──────────────▲───────────────────────────────────────────────────────┘
@@ -86,7 +87,10 @@ quality, a plate within 7 m loads a second texture at up to 4,096 px on
 the long edge. Inspection does this in both modes. The source image and
 GPU limit both sizes. Leaving focus cancels the request or frees the
 detail texture. Frames and camera framing follow the original aspect
-ratio, including late decodes and viewport changes.
+ratio, including late decodes and viewport changes. Dropped connections
+and server errors retry after 1 second, backing off to every 15 seconds,
+until the photo loads or its plates are gone. Missing and undecodable
+files are not retried.
 
 **Modes.** In `walk`, WASD and the arrow keys move along the path in
 `(s, lateral)` coordinates with or without pointer lock. Pointer lock enables
@@ -120,9 +124,9 @@ without interrupting the walk.
 
 Four rings, cheapest first:
 
-1. **Pure units** (`gallery-math`, changelog extraction): invariants like
-   "local turns stay wider than the causeway" and "the tour never re-targets the
-   plate it stands at".
+1. **Units** (`gallery-math`, changelog extraction, photo loading with a
+   mocked network): invariants like "local turns stay wider than the
+   causeway" and "the tour never re-targets the plate it stands at".
 2. **HTTP integration**: real server on an ephemeral port — API shape,
    mime types, traversal rejection, vendor routes.
 3. **Packed-tarball install** (`test/install.test.js`): `npm pack` the

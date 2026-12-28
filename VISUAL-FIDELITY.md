@@ -30,9 +30,13 @@ finished lighting on the path.
 | Model | Browser adjustment |
 | --- | --- |
 | `gallery-islands.glb` | Both detail levels use the external Mossy Rock color and normal maps. The embedded limestone color and rock normal still download with the GLB but go unused. The embedded roughness map remains active. |
-| `keeper-lantern.glb` | The Honey opal material uses an emissive intensity of 1.3. |
-| `gallery-plinth.glb` | Metal trim has roughness of at least 0.65 and metalness of at most 0.58. |
+| `keeper-lantern.glb` | The Honey opal material uses color `#824013` and an emissive intensity of 1.3. |
 | `gallery-paving.glb` | Curbs and flags use tint `#b6bad1`, roughness map at full strength and normal scale 0.34. |
+
+Every metallic material in the prop kits has roughness of at least 0.65
+and metalness of at most 0.58. This covers the lantern, plinth, arch,
+waygate, frame corners and sky garden. It includes Honey opal, which is
+slightly metallic.
 
 `public/garden.js` adds limestone and moss maps, lights the windows and
 shades, and gives the bellflowers a faint glow. The

@@ -130,10 +130,10 @@ winding-gallery ~/Pictures/landscapes --port=4173
   with broad local turns. Segments of causeway — flagstones, curbs,
   plinths, lanterns, arches, drifting rocks — are built ahead of you and
   dissolved behind you.
-- The gallery renders up to **3840 × 2160**. Nearby and inspected plates
-  use up to 4096 pixels on the long edge, limited by the original image
-  and your graphics hardware. Repeated frames share smaller previews
-  that are released as you walk away.
+- The gallery renders up to **3840 × 2160** at default quality. Nearby and
+  inspected plates use up to 4096 pixels on the long edge, limited by the
+  original image and your graphics hardware. Repeated frames share
+  previews of up to 1536 pixels that are released as you walk away.
 - [ASSETS.md](ASSETS.md#asset-policy) covers the asset policy, credits,
   licenses and Blender rebuild commands.
 
@@ -147,8 +147,9 @@ Handy query params: `?auto` skips the entrance veil, `?s=120` starts
 120 m down the path, `?yaw=45` turns the starting view, `?behold` flies
 to the nearest plate, `?tour` starts the Keeper's Tour — pair it with
 `?auto` for a kiosk/TV slideshow. `?quality=low` skips bloom, shadows,
-ambient occlusion, the film grade and the mist sea for modest machines. `window.__winding()` reports
-walker state for tooling.
+ambient occlusion, the film grade and the mist sea for modest machines.
+It also renders at up to 2560 × 1440 and loads full photo detail only when
+you inspect a plate. `window.__winding()` reports walker state for tooling.
 
 Releases: CI runs the tests on every push. Tag `vX.Y.Z-rc.N` from a PR
 branch to stage a prerelease on the npm **`next`** dist-tag; tag

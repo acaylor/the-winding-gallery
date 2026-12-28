@@ -70,11 +70,11 @@ test('the packed tarball installs and serves the app end to end', { timeout: 120
 
       for (const p of [
         '/', '/main.js', '/gallery-math.js',
-        '/sky.js', '/garden.js', '/meridian.svg',
+        '/sky.js', '/garden.js', '/photos.js', '/meridian.svg',
         '/assets/cormorant-garamond.woff2', '/assets/cormorant-OFL.txt',
         '/assets/afterglow.webp', '/assets/lroc-color.jpg',
         '/assets/mossy-rock.webp', '/assets/mossy-rock-normal.webp',
-        '/assets/sky-garden.glb',
+        '/assets/sky-garden.glb', '/assets/sky-landmarks.glb',
         ...demo.photos.map(photo => photo.src),
         '/vendor/three/three.module.js',
         '/vendor/three/three.core.js',

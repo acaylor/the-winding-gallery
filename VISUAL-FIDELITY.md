@@ -30,9 +30,9 @@ finished lighting on the path.
 | Model | Browser adjustment |
 | --- | --- |
 | `gallery-islands.glb` | Both detail levels use the external Mossy Rock color and normal maps. The embedded limestone color and rock normal still download with the GLB but go unused. The embedded roughness map remains active. |
-| `keeper-lantern.glb` | The Honey opal material uses an emissive intensity of 4. |
-| `gallery-plinth.glb` | Roughness has a lower bound of 0.66. |
-| `gallery-paving.glb` | Curbs and flags use tint `#b6bad1`, roughness 0.58 and normal scale 0.34. |
+| `keeper-lantern.glb` | The Honey opal material uses an emissive intensity of 1.3. |
+| `gallery-plinth.glb` | Metal trim has roughness of at least 0.65 and metalness of at most 0.58. |
+| `gallery-paving.glb` | Curbs and flags use tint `#b6bad1`, roughness map at full strength and normal scale 0.34. |
 
 `public/garden.js` adds limestone and moss maps, lights the windows and
 shades, and gives the bellflowers a faint glow. The
@@ -104,19 +104,10 @@ scene and does not claim photorealism or exhaustive performance validation.
 
 ## Review artifacts
 
-The PR comparison images are committed as
-`assets/blender/gallery-before-preview.png` and
-`assets/blender/gallery-fidelity-preview.png`. Both use the walking camera at
-140 m and a 1280 × 800 viewport.
+The [archived comparison captures](https://github.com/acaylor/the-winding-gallery/tree/999e1137f7f3b4d6738a98c781eee34b06d122ac/assets/blender)
+include the frame study and the two walking views at 140 m, captured at
+1280 × 800. The repository keeps studio previews alongside the editable
+Blender models, including the [balloon, windmill and aqueduct](assets/blender/sky-landmarks-preview.webp).
 
-Untracked browser outputs are in `.playwright-cli/`:
-
-- `comparison.html`: slider between the matching PR 24 and final walking views.
-- `before-path.png`, `path-final.png`: default-quality camera at 140 m.
-- `low-final.png`: low-quality island/lantern view at 40 m.
-- `inspect.png`: photo inspection close-up.
-- `fallback.png`: deliberately blocked-asset fallback.
-- Corresponding JSON scene diagnostics and `capture.mjs` capture harness.
-
-The normal site screenshots remain generated at deployment time rather than
-being committed. Rebuild instructions and asset provenance are in `ASSETS.md`.
+The Pages workflow captures current gallery views at 3840 × 2160 with
+the Monet exhibition. See [asset provenance and rebuild instructions](ASSETS.md).

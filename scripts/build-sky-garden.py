@@ -5,6 +5,7 @@ Dimensions are metres, with Z up. Each named object is a reusable part.
 The meshes share a vertex palette with painted cavity and height shading.
 """
 
+import sys
 from math import cos, pi, sin, tau
 from pathlib import Path
 from random import Random
@@ -13,19 +14,13 @@ import bpy
 from mathutils import Vector
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "scripts"))
+from sky_mesh import Mesh, surface, tint
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version = 0
 rng = Random(382)
 rand = rng.uniform
-
-
-def surface(name, metal=0, rough=0.78):
-    m = bpy.data.materials.new(name)
-    bsdf = m.node_tree.nodes["Principled BSDF"]
-    bsdf.inputs["Metallic"].default_value = metal
-    bsdf.inputs["Roughness"].default_value = rough
-    m.use_backface_culling = True
-    return m
 
 
 stone = surface("Moonstone")
@@ -41,70 +36,6 @@ opal = (1, 0.45, 0.09)
 wall = (0.82, 0.78, 0.86)
 roof = (0.033, 0.085, 0.16)
 slate = (0.12, 0.14, 0.21)
-
-
-def tint(color, brightness):
-    return tuple(min(1, c * brightness) for c in color)
-
-
-class Mesh:
-    def __init__(self):
-        self.points, self.colors, self.faces = [], [], []
-
-    def point(self, p, color):
-        self.points.append(tuple(p))
-        self.colors.append((*color, 1))
-        return len(self.points) - 1
-
-    def finish(self, name, mat):
-        mesh = bpy.data.meshes.new(name)
-        mesh.from_pydata(self.points, [], self.faces)
-        mesh.update()
-        attr = mesh.color_attributes.new("COLOR_0", "BYTE_COLOR", "POINT")
-        for i, c in enumerate(self.colors):
-            attr.data[i].color = c
-        if mat in (rock, stone):
-            uv = mesh.uv_layers.new()
-            for face in mesh.polygons:
-                ax = max(range(3), key=lambda i: abs(face.normal[i]))
-                for l in face.loop_indices:
-                    p = mesh.vertices[mesh.loops[l].vertex_index].co
-                    uv.data[l].uv = (p[(ax + 1) % 3] / 4, p[(ax + 2) % 3] / 4)
-        obj = bpy.data.objects.new(name, mesh)
-        bpy.context.collection.objects.link(obj)
-        mesh.materials.append(mat)
-
-    def bridge(self, a, b):
-        for j in range(len(a)):
-            self.faces.append((a[j - 1], a[j], b[j], b[j - 1]))
-
-    def turn(self, x, y, profile, color, sides=12):
-        """Revolve a (height, radius) profile, bottom to top."""
-        prev = None
-        for z, r in profile:
-            ring = [
-                self.point((x + cos(tau * i / sides) * r, y + sin(tau * i / sides) * r, z), color)
-                for i in range(sides)
-            ]
-            if prev is None:
-                self.faces.append(tuple(reversed(ring)))
-            else:
-                self.bridge(prev, ring)
-            prev = ring
-        self.faces.append(tuple(prev))
-
-    def arc(self, x, y, z, r, tube, color, a=0, b=tau, steps=32):
-        prev = None
-        for i in range(steps + 1):
-            t = a + (b - a) * i / steps
-            ring = []
-            for k in range(6):
-                s = k * tau / 6
-                R = r + cos(s) * tube
-                ring.append(self.point((x + cos(t) * R, y + sin(s) * tube, z + sin(t) * R), color))
-            if prev:
-                self.bridge(prev, ring)
-            prev = ring
 
 
 # A fractured, inverted mountain with layered columns and satellite shards.
@@ -147,7 +78,7 @@ for i in range(32):
 for i in range(17):
     a, r = rand(0, tau), rand(2, 11)
     shard(r * cos(a), r * sin(a), rand(-10, -3), rand(0.2, 0.78), rand(0.9, 3.2), 5)
-crag.finish("crag", rock)
+crag.finish("crag", rock, project_uv=True)
 
 # The observatory has slit windows with lancet heads, terraced galleries,
 # oxidised copper roofs and a brass meridian above its dome.
@@ -256,7 +187,7 @@ for i in range(128):
                 tint(c, rand(0.45, 1.35)),
                 5,
             )
-treeline.finish("grove", stone)
+treeline.finish("grove", stone, project_uv=True)
 
 orrery = Mesh()
 orrery.turn(
@@ -276,7 +207,7 @@ orrery.finish("orbit", brass)
 core = Mesh()
 core.turn(0, 0, [(4.7, 0.01), (6.95, 0.47), (7.2, 1.87), (7.45, 0.47), (9.7, 0.01)], opal, 8)
 core.finish("orbit-star", light)
-masonry.finish("observatory", stone)
+masonry.finish("observatory", stone, project_uv=True)
 gilding.finish("meridian", brass)
 glass.finish("windows", light)
 

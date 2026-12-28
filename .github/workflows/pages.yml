@@ -36,8 +36,8 @@ jobs:
           - hero-far
           - vista
           - lantern
-          - plate-amber
-          - plate-aurora
+          - stacks-of-wheat
+          - cliff-walk
           - behold
           - keepers-tour
           - veil
@@ -78,7 +78,10 @@ jobs:
           pattern: screenshot-*
           path: _site/screenshots
           merge-multiple: true
-      - run: cp -R docs/. _site/
+      - name: Assemble the site and full-size exhibition
+        run: |
+          cp -R docs/. _site/
+          cp -R public/assets/monet _site/monet
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

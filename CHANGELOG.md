@@ -10,6 +10,24 @@ whatever stands in **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+
+- Striped hot air balloons, windmills with turning sails and tree-lined
+  aqueducts along the path, with editable Blender models.
+- A full-size Monet exhibition on the project site and in the README.
+
+### Changed
+
+- Raised the default rendering budget to 4K. Nearby and inspected
+  photographs now load up to 4,096 pixels on the long edge.
+- Softened reflections on the frames and stonework and reduced lantern bloom.
+- Replaced all six Monet reproductions with 3,000-pixel-wide museum scans.
+  The site captures the gallery in 4K using these paintings.
+
+### Removed
+
+- Three obsolete gallery screenshots from the Blender source directory.
+
 ## [0.8.0] - 2026-12-18
 
 ### Added

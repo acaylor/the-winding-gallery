@@ -68,8 +68,8 @@ export async function buildSky(group, scene, renderer) {
         float z = sqrt(max(0.,1.-r*r));
         vec2 uvMoon = vec2(.5+atan(p.x,z)/6.283185, .5+asin(clamp(p.y,-1.,1.))/3.141593);
         float albedo = lunarMap ? texture2D(moon,uvMoon).r : .5;
-        vec3 pearl = vec3(1.,.94,.78) * (.37 + 1.33 * albedo + .24 * (1.-z));
-        sky += vec3(.38,.56,1.) * (.57*exp(-d*10.) + .38*exp(-abs(d-.062)*75.));
+        vec3 pearl = vec3(1.,.94,.78) * (.28 + 1.14 * albedo + .13 * (1.-z));
+        sky += vec3(.36,.53,1.) * (.45*exp(-d*11.) + .26*exp(-abs(d-.062)*75.));
         if (d < .12) sky = mix(sky,pearl,1.-smoothstep(.987,1.006,r));
         gl_FragColor = vec4(sky, 1.);
         #include <tonemapping_fragment>

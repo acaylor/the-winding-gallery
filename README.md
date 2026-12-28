@@ -20,7 +20,7 @@ as you go.
 ![pnpm](https://img.shields.io/badge/pnpm-12-f69220?logo=pnpm&logoColor=white)
 ![Three.js](https://img.shields.io/badge/three.js-r187-8b5cf6)
 
-<img src="https://acaylor.github.io/the-winding-gallery/screenshots/the-path.jpg" alt="A flower-lined bridge winds past framed paintings toward a glowing arch above sunset clouds" width="820">
+<a href="https://acaylor.github.io/the-winding-gallery/screenshots/the-path.jpg"><img src="https://acaylor.github.io/the-winding-gallery/screenshots/the-path.jpg" alt="A balloon and a floating windmill flank the bridge beside Monet’s Water Lilies" width="820"></a>
 
 </div>
 
@@ -37,10 +37,10 @@ place you can *walk through*:
 - **An endless path.** The causeway is generated ahead of you and
   dissolved behind you, winding and gently climbing forever. When the
   collection runs out, it begins again — the gallery never ends.
-- **Above the clouds.** Watch paper lanterns drift past the observatory
-  and waterfalls disappear into the cloud deck. Follow the bellflowers
-  and brass footlights to the next arch. The Blender models, sky, lunar
-  map and lettering all load locally.
+- **Above the clouds.** Watch striped balloons drift past the observatory
+  and windmills turn on floating islands. Follow the bellflowers past
+  waterfalls and arched aqueducts. The Blender models, sky, lunar map
+  and lettering all load locally.
 - **Wings & waygates.** Subfolders become *wings* of the gallery: each
   hangs together on the path, announced by a stone waygate carved with
   its name. Press **M** for the Wayfarer's Map and step to any wing.
@@ -49,10 +49,26 @@ place you can *walk through*:
 
 | Walking the path | Beholding a plate |
 | --- | --- |
-| <img src="https://acaylor.github.io/the-winding-gallery/screenshots/lantern.jpg" alt="A lantern beside the bridge overlooks the floating observatory" width="400"> | <img src="https://acaylor.github.io/the-winding-gallery/screenshots/behold.jpg" alt="A framed aurora photograph with its title and plate number below the frame" width="400"> |
+| <a href="https://acaylor.github.io/the-winding-gallery/screenshots/lantern.jpg"><img src="https://acaylor.github.io/the-winding-gallery/screenshots/lantern.jpg" alt="A lantern beside the bridge overlooks the floating observatory" width="400"></a> | <a href="https://acaylor.github.io/the-winding-gallery/screenshots/behold.jpg"><img src="https://acaylor.github.io/the-winding-gallery/screenshots/behold.jpg" alt="Monet’s Water Lilies with its title and plate number below the frame" width="400"></a> |
 
 <div align="center">
-<img src="https://acaylor.github.io/the-winding-gallery/screenshots/veil.jpg" alt="The Monet exhibition entrance above the clouds, with options to walk or take a guided tour" width="640">
+<a href="https://acaylor.github.io/the-winding-gallery/screenshots/veil.jpg"><img src="https://acaylor.github.io/the-winding-gallery/screenshots/veil.jpg" alt="The Monet exhibition entrance above the clouds, with options to walk or take a guided tour" width="640"></a>
+</div>
+
+### Claude Monet · Starter exhibition
+
+Select a painting to open the same 3,000-pixel scan used in the gallery.
+[View the exhibition on the project site](https://acaylor.github.io/the-winding-gallery/#monet)
+or see the [Art Institute of Chicago credits](ASSETS.md#starter-exhibition).
+
+<div align="center">
+  <a href="public/assets/monet/81545.webp"><img src="public/assets/monet/81545.webp" width="31%" alt="Stacks of Wheat (Sunset, Snow Effect), 1890–91"></a>
+  <a href="public/assets/monet/16568.webp"><img src="public/assets/monet/16568.webp" width="31%" alt="Water Lilies, 1906"></a>
+  <a href="public/assets/monet/14620.webp"><img src="public/assets/monet/14620.webp" width="31%" alt="Cliff Walk at Pourville, 1882"></a>
+  <br>
+  <a href="public/assets/monet/16584.webp"><img src="public/assets/monet/16584.webp" width="31%" alt="Houses of Parliament, London, 1900–01"></a>
+  <a href="public/assets/monet/4783.webp"><img src="public/assets/monet/4783.webp" width="31%" alt="Poppy Field (Giverny), 1890–91"></a>
+  <a href="public/assets/monet/20545.webp"><img src="public/assets/monet/20545.webp" width="31%" alt="Rocks at Port-Goulphar, Belle-Île, 1886"></a>
 </div>
 
 ## 🚀 Quick start
@@ -114,10 +130,10 @@ winding-gallery ~/Pictures/landscapes --port=4173
   with broad local turns. Segments of causeway — flagstones, curbs,
   plinths, lanterns, arches, drifting rocks — are built ahead of you and
   dissolved behind you.
-- Plates cycle through your collection endlessly. Photos are decoded
-  off-thread, downscaled to 2048 px, and reference-counted so an infinite
-  walk stays lean. Plate numbering is in Roman numerals, as is proper for
-  a wizard's collection.
+- The gallery renders up to **3840 × 2160**. Nearby and inspected plates
+  use up to 4096 pixels on the long edge, limited by the original image
+  and your graphics hardware. Repeated frames share smaller previews
+  that are released as you walk away.
 - [ASSETS.md](ASSETS.md#asset-policy) covers the asset policy, credits,
   licenses and Blender rebuild commands.
 
@@ -143,8 +159,8 @@ no tokens, provenance attested. Release notes come from
 publish** without its section). The website deploys to GitHub Pages on
 every push to `main` that touches the app or the site: the workflow boots
 the gallery, captures every screenshot fresh from the code being deployed
-(`scripts/capture-site-shots.mjs`), and ships `docs/` plus those captures
-as the Pages artifact — no screenshot lives in the repo.
+(`scripts/capture-site-shots.mjs`), and ships `docs/`, the six Monet scans
+and the 4K captures together. Screenshots stay out of the repository.
 
 More reading: [ARCHITECTURE.md](ARCHITECTURE.md) — the tech stack and how
 the pieces fit · [MILESTONES.md](MILESTONES.md) — the development

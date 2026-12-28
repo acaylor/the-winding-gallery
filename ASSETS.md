@@ -58,8 +58,10 @@ The sample photographs in `photos/` are generated procedurally by
 The six Claude Monet paintings in `public/assets/monet/` come from the
 [Art Institute of Chicago’s open access collection](https://www.artic.edu/open-access/open-access-images).
 The museum identifies each work as public domain. The filenames use the
-museum's object IDs. The 1,686 px IIIF images were resized to 1,440 px
-across and encoded as WebP.
+museum's object IDs. Each scan came from the [museum’s IIIF API](https://api.artic.edu/docs/#image-sizes)
+at 3,000 pixels wide (`full/3000,/0/default.jpg`). FFmpeg encoded the
+images as WebP at quality 89 without resizing. The README links directly
+to these files and GitHub Pages copies them unchanged into `monet/`.
 
 | File | Work by Claude Monet | Art Institute of Chicago credit |
 | --- | --- | --- |
@@ -114,6 +116,16 @@ If any required mesh is missing or invalid, the walk continues without the
 garden. The [studio preview](assets/blender/sky-garden-preview.png) uses the
 exported vertex colors. The script enlarges the trim, lights and flowers
 for inspection after saving the metre-scale models.
+
+## Blender sky landmarks
+
+The striped balloon, windmill with separate sails and tree-lined aqueduct
+are original [MIT-licensed](LICENSE) models. [The editable scene](assets/blender/sky-landmarks.blend)
+and [4K studio render](assets/blender/sky-landmarks-preview.webp) were built
+with Blender 5.3.1. Both sky kits use the mesh helpers in `scripts/sky_mesh.py`.
+`scripts/build-sky-landmarks.py` exports the named meshes with vertex colors
+to `public/assets/sky-landmarks.glb`. The browser adds the shared limestone
+texture to the stonework and turns the sails around their hub.
 
 ## Original Blender props
 
@@ -212,6 +224,7 @@ blender -b --python scripts/build-gallery-paving.py
 blender -b --python scripts/build-gallery-islands.py
 blender -b --python scripts/build-gallery-pines.py
 blender -b -noaudio --factory-startup --python-exit-code 1 --python scripts/build-sky-garden.py
+blender -b --factory-startup --python-exit-code 1 --python scripts/build-sky-landmarks.py
 ```
 
 To rebuild the unchanged lantern, plinth, and frame-inlay assets:

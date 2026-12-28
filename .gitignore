@@ -9,3 +9,4 @@ _site/
 # Local browser verification and Blender backup files
 .playwright-cli/
 assets/blender/*.blend1
+scripts/__pycache__/

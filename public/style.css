@@ -14,7 +14,8 @@
   --line: #ffe1a14d;
   --display: Cormorant, Georgia, serif;
   color: var(--paper);
-  background: var(--night) url('/assets/afterglow.webp') 50% 55% / cover;
+  min-height: 100%;
+  background: var(--night) url('/assets/afterglow.webp') 50% 55% / cover no-repeat;
   font: 15px/1.45 system-ui, sans-serif;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -92,7 +93,14 @@ h1 {
   padding: 1.4rem;
   overflow-wrap: anywhere;
 }
-code { color: var(--gold); }
+#veil-hint code {
+  display: block;
+  color: var(--gold);
+  max-height: 12vh;
+  overflow: auto;
+  margin: .35em 0;
+}
+#veil-hint a { color: var(--gold); text-underline-offset: .2em; }
 .entrance {
   display: grid;
   justify-items: center;
@@ -179,7 +187,7 @@ footer svg { color: var(--gold); }
 #hud button { pointer-events: auto; }
 #hint-pill button { min-height: 28px; }
 #hint-pill.faded, #hud:has(#tour-badge:not([hidden])) #hint-pill,
-body:has(#plate-panel:not([hidden])) :is(#hint-pill, #crosshair) { display: none; }
+body:has(#plate-panel:not([hidden])) :is(#hint-pill, #crosshair, #hud-count, #hud-wing) { display: none; }
 .touch-hints { display: none; }
 kbd {
   display: inline-block; border: 1px solid #d6e1ff4d;
@@ -189,7 +197,7 @@ kbd {
 #tour-badge { top: 3vh; bottom: auto; gap: .7em; }
 #hud:has(#tour-badge:not([hidden])) #hud-title { display: none; }
 #tour-badge span { color: var(--gold); }
-#controls, .way-inner {
+#controls, #graphics-lost, .way-inner {
   position: relative;
   width: min(500px, 92vw);
   max-height: 85dvh;
@@ -202,10 +210,17 @@ kbd {
   color: var(--paper);
   text-align: center;
 }
-#controls::backdrop, #way-map {
+dialog::backdrop, #way-map {
   background: #060b22a8;
   backdrop-filter: blur(10px);
 }
+#retry-btn, #reload-btn {
+  background: var(--panel);
+  padding: .7em 1.6em;
+  border: 1px solid var(--line);
+  color: var(--gold);
+}
+#reload-btn { margin-top: 1rem; }
 .close {
   position: absolute;
   width: 44px; height: 44px;
@@ -220,6 +235,8 @@ dd { color: var(--gold); text-align: right; }
 #way-map { display: grid; place-items: center; z-index: 2; }
 #way-list { list-style: none; }
 #way-list button {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
   width: 100%;
   padding: .9em 0;
   text-align: left;
@@ -227,8 +244,13 @@ dd { color: var(--gold); text-align: right; }
 }
 .way-glyph, .here { color: var(--gold); }
 .way-name { overflow-wrap: anywhere; }
-.way-note { margin-left: auto; color: var(--dim); font-size: .85rem; }
+.way-note { color: var(--dim); font-size: .85rem; }
 .here .way-note::after { content: " · you are here"; color: var(--gold); }
+@media (max-width: 480px) {
+  #way-list button { grid-template-columns: auto 1fr; row-gap: .18em; }
+  .way-glyph { grid-row: span 2; }
+  .way-note { grid-column: 2; }
+}
 #fade { background: #05060d; opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 3; }
 #fade.dark { opacity: 1; pointer-events: auto; }
 
@@ -244,6 +266,8 @@ dd { color: var(--gold); text-align: right; }
   text-shadow: 0 2px 6px #000;
   pointer-events: none;
 }
+#plate-panel > div { min-width: 0; max-width: 100%; }
+#plate-kicker { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #plate-name {
   margin: .1em 0;
   font-size: clamp(24px, 4.4vh, 42px);
@@ -268,7 +292,10 @@ dd { color: var(--gold); text-align: right; }
   #hint-pill button { color: var(--gold); }
   #tour-badge { top: auto; bottom: 3vh; }
   body:has(#plate-panel:not([hidden])) #tour-badge { top: 3vh; bottom: auto; }
-  #plate-panel { flex-direction: column; text-align: center; }
+  #plate-panel { flex-direction: column; text-align: center; gap: .6em; padding-bottom: 3vh; }
+}
+@media (min-width: 761px) and (orientation: landscape) {
+  #plate-panel { flex-direction: row; text-align: left; }
 }
 @media (max-width: 760px) and (pointer: fine) {
   .desktop-hints { display: none; }
@@ -287,6 +314,7 @@ dd { color: var(--gold); text-align: right; }
   footer { inset: auto 5vw 1.8vh; }
 }
 @media (max-height: 550px) {
+  #veil-hint { padding: .6em; font-size: 13px; }
   #veil header { margin-top: 2vh; }
   .seal { width: 48px; }
   h1 { font-size: min(7.2vw, 10vh); }
@@ -295,6 +323,7 @@ dd { color: var(--gold); text-align: right; }
   #enter-btn { width: 195px; font-size: 18px; }
   #guided-btn, footer button { font-size: 14px; min-height: 36px; }
   #plate-panel { padding: 2vh 3vw; flex-direction: row; text-align: left; }
+  body:has(#plate-panel:not([hidden])) #hud-title { display: none; }
   #plate-kicker { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

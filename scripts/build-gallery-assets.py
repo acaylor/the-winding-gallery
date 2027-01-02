@@ -28,8 +28,8 @@ def material(name, color, metal=0, rough=.5, emission=0):
         p.inputs['Emission Strength'].default_value = emission
     return m
 
-bronze = material('Oil-rubbed bronze', (.105, .067, .032), .78, .48)
-gold = material('Worn champagne brass', (.53, .32, .12), .72, .46)
+bronze = material('Oil-rubbed bronze', (.115, .089, .063), .78, .48)
+gold = material('Worn champagne brass', (.58, .389, .18), .72, .46)
 stone = material('Blue limestone', (.24, .29, .31), 0, .86)
 dark = material('Recessed slate', (.055, .085, .095), 0, .9)
 opal = material('Honey opal', (1, .47, .12), .05, .32, 2.5)
@@ -56,7 +56,7 @@ def finish(obj, name, mat, bevel=0):
     if bevel:
         mod = obj.modifiers.new('Crafted edge bevel', 'BEVEL')
         mod.width = bevel
-        mod.segments = 3
+        mod.segments = 1 if bevel <= .005 else 3
         bpy.context.view_layer.objects.active = obj
         bpy.ops.object.modifier_apply(modifier=mod.name)
     for face in obj.data.polygons:
@@ -64,14 +64,24 @@ def finish(obj, name, mat, bevel=0):
     mod = obj.modifiers.new('Weighted corner normals', 'WEIGHTED_NORMAL')
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.modifier_apply(modifier=mod.name)
-    if mat == stone:
-        uv = obj.data.uv_layers.active or obj.data.uv_layers.new(name='Stone 1.6m')
+    if mat == opal:
+        # Keep height in the second coordinate for the in-game glass shader.
+        uv = obj.data.uv_layers.active
+        for face in obj.data.polygons:
+            mid = math.atan2(face.center.y, face.center.x) / math.tau
+            for loop in face.loop_indices:
+                co = obj.data.vertices[obj.data.loops[loop].vertex_index].co
+                u = math.atan2(co.y, co.x) / math.tau
+                uv.data[loop].uv = (u + round(mid - u), .5 + co.z / .386)
+    else:
+        scale = 1.6 if mat == stone else .56
+        uv = obj.data.uv_layers.active or obj.data.uv_layers.new(name='Surface')
         for face in obj.data.polygons:
             axis = max(range(3), key=lambda k: abs(face.normal[k]))
             axes = [k for k in range(3) if k != axis]
             for loop in face.loop_indices:
                 co = obj.matrix_world @ obj.data.vertices[obj.data.loops[loop].vertex_index].co
-                uv.data[loop].uv = (co[axes[0]]/1.6, co[axes[1]]/1.6)
+                uv.data[loop].uv = (co[axes[0]]/scale, co[axes[1]]/scale)
     if mat in (bronze, gold):
         tint = obj.data.color_attributes.new(name='Recess patina', type='FLOAT_COLOR', domain='CORNER')
         for face in obj.data.polygons:
@@ -124,38 +134,59 @@ def export(name):
         group[0].name = name + ' — ' + mat.name
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.gltf(filepath=str(OUT / (name + '.glb')), export_format='GLB',
-                              use_selection=True, export_yup=True)
+                              use_selection=True, export_yup=True, export_meshopt_compression_enable=True)
     bpy.ops.file.pack_all()
-    bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / (name + '.blend')))
+    bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / (name + '.blend')), compress=True)
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
 
-# A turned, fluted bronze post and a swept swan-neck support.
+# A forged arm with a joined, tapered return scroll and a collared post.
 for z, a, b, h, mat in [(.06,.26,.26,.12,stone),(.16,.19,.15,.08,bronze),
-                        (.23,.15,.09,.06,gold),(.34,.09,.065,.16,bronze),
-                        (1.36,.047,.036,1.9,bronze),(2.34,.065,.065,.06,gold)]:
-    cone('Turned post',z,a,b,h,mat)
-for i in range(12):
-    a = i * math.tau / 12
-    tube('Post fluting',[(.045*math.cos(a),.045*math.sin(a),.49),
-                         (.036*math.cos(a),.036*math.sin(a),2.26)],.004,gold)
-points = [(0,0,2.32)] + [(.37-.37*math.cos(t),0,2.32+.48*math.sin(t))
-                          for t in [i*math.pi/48 for i in range(49)]]
-tube('Swan neck',points,.035,bronze)
-tube('Inner scroll',[(.32+.22*math.cos(t),0,2.43+.19*math.sin(t))
-                     for t in [i*math.pi*1.65/60 for i in range(61)]],.012,gold)
-cone('Suspension',2.33,.022,.022,.19,gold,x=.74)
-for z,r1,r2,h,mat in [(1.68,.18,.22,.07,bronze),(1.73,.23,.23,.035,gold),
-                      (1.95,.16,.16,.39,opal),(2.18,.23,.23,.04,gold),
-                      (2.24,.28,.07,.1,bronze),(2.31,.07,.025,.055,gold)]:
-    cone('Lantern housing',z,r1,r2,h,mat,x=.74,vertices=8)
+                        (.225,.15,.094,.05,bronze),(.334,.094,.065,.17,bronze),
+                        (1.36,.052,.041,1.9,bronze),(2.34,.066,.066,.06,bronze)]:
+    cone('Turned post',z,a,b,h,mat,vertices=32)
+for z, r in [(.197,.154),(.259,.1),(.403,.072),(.441,.057),(2.23,.049),(2.30,.06),(2.37,.066)]:
+    cone('Rolled collar',z,r,r,.017,gold,vertices=32,bevel=.005)
+for i in range(10):
+    a = i * math.tau / 10
+    tube('Post fluting',[(.051*math.cos(a),.051*math.sin(a),.44),
+                         (.042*math.cos(a),.042*math.sin(a),2.25)],.0045,bronze)
+points = [(.37-.37*math.cos(t),0,2.32+.48*math.sin(t))
+          for t in [i*math.pi/64 for i in range(65)]]
+tube('Swan neck',points,.031,bronze)
+scroll = [(.016,0,2.17),(.045,0,2.31),(.092,0,2.438)]
+for i in range(81):
+    t = i * math.pi * 2.34 / 80
+    r = .252 * (1 - .86*i/80)
+    scroll.append((.344-r*math.cos(t),0,2.438+r*math.sin(t)))
+tube('Inner scroll',scroll,.012,bronze)
+tube('Scroll tie',[(.307,0,2.63),(.307,0,2.806)],.014,gold)
+cone('Suspension',2.322,.036,.027,.1,bronze,x=.74,vertices=24)
+# The overhanging copper hood shelters a pierced chimney. Thin beads pick
+# out its seams. Leave open air between the vent struts and the inner flue.
+for z,r1,r2,h,mat in [(1.58,.011,.037,.066,bronze),(1.63,.037,.07,.041,gold),
+                      (1.69,.066,.211,.08,bronze),(1.733,.213,.219,.014,gold),
+                      (1.754,.219,.199,.029,bronze),(1.951,.174,.174,.386,opal),
+                      (2.148,.197,.213,.024,bronze),(2.164,.221,.221,.01,gold),
+                      (2.18,.254,.25,.023,bronze),(2.191,.258,.256,.008,gold),
+                      (2.227,.256,.104,.066,bronze),(2.28,.067,.062,.045,bronze),
+                      (2.308,.113,.045,.028,bronze),(2.328,.051,.039,.017,gold)]:
+    cone('Lantern housing',z,r1,r2,h,mat,x=.74,vertices=8,bevel=min(.004,h*.24))
 for i in range(8):
-    a = (i+.5)*math.tau/8
-    x,y = .74+.195*math.cos(a), .195*math.sin(a)
-    tube('Cage mullion',[(x,y,1.75),(x,y,2.16)],.012,bronze)
-    for z in [1.77,2.14]:
-        cone('Rivet',z,.02,.02,.024,gold,x=x,y=y,vertices=12,bevel=.004)
-cone('Lower finial',1.61,.025,.09,.09,gold,x=.74)
+    a = i*math.tau/8
+    def point(r,z):
+        return (.74+r*math.cos(a),r*math.sin(a),z)
+    tube('Canopy seam',[point(.254,2.193),point(.101,2.26)],.004,bronze)
+    tube('Vent strut',[point(.092,2.25),point(.092,2.297)],.009,bronze)
+    tube('Cage mullion',[point(.181,1.75),point(.181,2.15)],.012,bronze)
+    for z in [1.78,2.12]:
+        x,y,_ = point(.181,z)
+        cone('Ferrule',z,.016,.016,.018,gold,x=x,y=y,vertices=10,bevel=.002)
+    # Bent wire gallery around each panel.
+    x,y,z = point(.181,2.036)
+    end = (.74+.181*math.cos(a+math.pi/4),.181*math.sin(a+math.pi/4))
+    tube('Arched light guard',[(x+(end[0]-x)*t/10,y+(end[1]-y)*t/10,
+                               z+.074*math.sin(math.pi*t/10)) for t in range(11)],.0038,bronze)
 export('keeper-lantern')
 
 # An octagonal carved pedestal with inset panels, brass fillets and a stepped cornice.
@@ -163,32 +194,63 @@ for z,r1,r2,h,mat in [(.055,.82,.82,.11,stone),(.145,.79,.72,.07,stone),
                      (.205,.7,.7,.05,dark),(.25,.69,.58,.06,stone),
                      (.64,.55,.49,.72,stone), (1.025,.5,.59,.07,stone),
                      (1.077,.61,.61,.025,gold),(1.12,.64,.66,.06,stone),
-                     (1.185,.69,.69,.07,stone),(1.23,.67,.64,.02,gold)]:
+                     (1.185,.69,.69,.07,stone),(1.23,.67,.64,.02,dark)]:
     cone('Carved octagonal courses',z,r1,r2,h,mat,vertices=8,bevel=.012)
 for i in range(8):
     a = (i+.5)*math.tau/8
-    o = box('Inset slate panel',(.491*math.cos(a),.491*math.sin(a),.66),
-            (.018,.25,.48),dark,.014)
-    o.rotation_euler.z = a
+    # Follow the taper of the drum so the lower edge stays proud.
+    normal = Vector((math.cos(a), math.sin(a), 0))
+    center = normal * .491 + Vector((0,0,.66))
+    o = box('Inset slate panel',center,(.02,.269,.48),dark,.009)
+    o.rotation_euler = (0,.077,a)
     for side in [-1,1]:
         tangent = Vector((-math.sin(a),math.cos(a),0)) * side*.145
-        center = Vector((.5*math.cos(a),.5*math.sin(a),.66)) + tangent
-        o = box('Panel brass fillet',center,(.018,.012,.5),gold,.004)
-        o.rotation_euler.z = a
-    # Raised diamond ornament centered on each inset.
-    o = box('Diamond inlay',(.505*math.cos(a),.505*math.sin(a),.69),
-            (.025,.083,.083),gold,.005)
-    o.rotation_euler = (math.pi/4,0,a)
+        o = box('Panel fillet',center+tangent,(.024,.014,.507),gold,.004)
+        o.rotation_euler = (0,.077,a)
+        z = side*.246
+        o = box('Panel bead',center+Vector((0,0,z))-normal*(z*.077),
+                (.024,.289,.014),gold,.003)
+        o.rotation_euler = (0,.077,a)
+    # Compass inlay centred on the inset.
+    for angle, length in [(0,.18),(math.pi/2,.12),(math.pi/4,.085),(-math.pi/4,.085)]:
+        o = box('Compass rays',center+normal*.014,(.013,.014,length),gold,.004)
+        o.rotation_euler = (angle,.077,a)
+    o = box('Compass boss',center+normal*.022,(.026,.055,.055),gold,.008)
+    o.rotation_euler = (math.pi/4,.077,a)
+# Seat the frame behind the plaque, leaving its aspect-dependent upper edge free.
+for x in [-.34, .34]:
+    box('Easel heel',(x,.04,1.379),(.055,.065,.298),bronze,.009)
+    box('Easel collar',(x,.04,1.471),(.079,.096,.028),gold,.006)
 export('gallery-plinth')
 
-# A small corner inlay: two tapered leaves and a raised central diamond.
-# Origin is the top-right photo corner; all detail stays outside the image.
-for points in [[(.073,.073,.100),(-.03,.080,.102),(-.14,.066,.088)],
-               [(.073,.073,.100),(.080,-.03,.102),(.066,-.14,.088)]]:
-    tube('Corner leaf vein', points, .005, gold)
-for x,y,angle in [(-.03,.074,-.12),(.074,-.03,math.pi/2+.12)]:
-    o=box('Corner leaf',(x,y,.09),(.15,.025,.016),gold,.008)
-    o.rotation_euler.z=angle
+# A pressed laurel spray follows each mitre. Two curved halves meet in
+# a ridge so light moves across the leaf as the visitor approaches.
+for vertical in [False, True]:
+    def orient(x, y, z):
+        return (y, x, z) if vertical else (x, y, z)
+
+    vein = [orient(.073 - i*.026, .073 + .005*math.sin(i*.52), .093) for i in range(9)]
+    tube('Corner leaf vein', vein, .0038, gold)
+    for sign in [-1, 1]:
+        for i in range(5):
+            verts, faces = [], []
+            for j in range(6):
+                t = j/5
+                x = .061 - i*.036 - t*.053
+                w = math.sin(t*math.pi)
+                y = .074 + sign*t*(.022 + .012*w)
+                for k in [-1, 0, 1]:
+                    verts.append(orient(x, y + .009*k*(w+.02), .093 + w*(.011 - .007*abs(k))))
+                if j:
+                    for k in [j*3, j*3+1]:
+                        face = (k-3, k-2, k+1, k)
+                        faces.append(face[::-1] if vertical else face)
+            mesh = bpy.data.meshes.new('Laurel')
+            mesh.from_pydata(verts, [], faces)
+            mesh.update()
+            leaf = bpy.data.objects.new('Laurel', mesh)
+            bpy.context.collection.objects.link(leaf)
+            finish(leaf, 'Laurel', gold)
 ornament=box('Corner diamond',(.073,.073,.095),(.06,.06,.025),gold,.008)
 ornament.rotation_euler.z=math.pi/4
 for o in list(bpy.context.scene.objects):

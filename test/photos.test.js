@@ -1,7 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { photoCache } from '../public/photos.js';
+import { streamSegments } from '../public/scenery.js';
+import { photoCache, photoProgress } from '../public/photos.js';
+
+test('capture waits for requested photos and detail on the inspected plate', () => {
+  const plate = size => ({
+    plate: {}, photoMesh: {
+      material: { map: { image: { width: 1024, height: size }, userData: { width: 2048 } } },
+    },
+  });
+  const focused = plate(3000), other = plate(1536);
+  const segments = [focused, other, { plate: null }, {}];
+  assert.deepEqual(photoProgress(segments), { requested: 2, loaded: 2, detail: 3000 });
+  assert.equal(photoProgress(segments,other.photoMesh).detail,1536);
+  other.photoMesh.material.map = { userData: {} };
+  assert.deepEqual(photoProgress(segments,other.photoMesh), { requested: 2, loaded: 1, detail: 0 });
+});
 
 function mockGallery(t, width, height) {
   t.mock.method(globalThis, 'fetch', async () => new Response('image'));
@@ -39,6 +54,30 @@ test('repeated plates share a preview and only the selected one keeps 4K detail'
   b.dispose();
   await setImmediate();
   assert.equal(second.image.close.mock.callCount(), 1);
+});
+
+test('a map jump across a loop reuses the previews even if no segments overlap', async t => {
+  const hang = mockGallery(t, 3000, 2000);
+  const segments = new Map();
+  for (const s of [2, 5260, 2]) {
+    streamSegments(segments,s,16,i => {
+      segments.set(i, {
+        preview(distance) {
+          if (distance < 140) this.plate ??= hang('photo-' + (i % 6), () => {});
+        },
+      });
+    },i => {
+      segments.get(i).plate?.dispose();
+      segments.delete(i);
+    });
+    await Promise.all([...segments.values()].map(seg => seg.plate?.ready));
+    assert.equal(fetch.mock.callCount(),6);
+  }
+  for (const seg of segments.values()) seg.plate?.dispose();
+  await setImmediate();
+  for (const { result } of createImageBitmap.mock.calls) {
+    assert.equal((await result).close.mock.callCount(),1);
+  }
 });
 
 test('small originals are never enlarged or requested twice', async t => {
@@ -129,17 +168,36 @@ test('retries stop when the plates are gone', async t => {
   assert.equal(fetch.mock.callCount(), 1);
 });
 
-test('missing and undecodable photos are not requested again', async t => {
+test('only live frames get an unavailable card when a file is missing or undecodable', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  t.mock.method(console, 'warn', () => {});
+  const warn = t.mock.method(console, 'warn', () => {});
   const hang = mockGallery(t, 3000, 2000);
+  const display = t.mock.fn(), unavailable = t.mock.fn();
   fetch.mock.mockImplementationOnce(async () => new Response('', { status: 404 }));
-  await hang('missing', () => {}).ready;
+  const gone = hang('missing', display, unavailable);
+  const first = hang('missing', display, unavailable);
+  gone.dispose();
+  await first.ready;
+  const repeated = hang('missing', display, unavailable);
+  await repeated.ready;
+  assert.equal(unavailable.mock.callCount(), 2);
+  assert.equal(warn.mock.callCount(), 1);
   createImageBitmap.mock.mockImplementationOnce(async () => {
     throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
   });
-  await hang('corrupt', () => {}).ready;
+  const corrupt = hang('corrupt', display, unavailable);
+  await corrupt.ready;
   t.mock.timers.tick(60000);
   await setImmediate();
   assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(unavailable.mock.callCount(), 3);
+  assert.equal(display.mock.callCount(), 0);
+
+  // A replacement file can load on the next visit.
+  for (const frame of [first, repeated, corrupt]) frame.dispose();
+  const restored = hang('missing', display, unavailable);
+  await restored.ready;
+  assert.equal(display.mock.callCount(), 1);
+  assert.equal(unavailable.mock.callCount(), 3);
+  restored.dispose();
 });

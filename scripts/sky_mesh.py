@@ -22,29 +22,52 @@ def tint(color, brightness):
 class Mesh:
     def __init__(self):
         self.points, self.colors, self.faces = [], [], []
+        self.wind = []
 
     def point(self, p, color):
         self.points.append(tuple(p))
         self.colors.append((*color, 1))
         return len(self.points) - 1
 
-    def finish(self, name, mat, *, project_uv=False):
+    def bend(self, root, angle, reach=None):
+        """Bind the vertices just added to a fixed pivot in glTF metres.
+
+        The angle increases up a stem or down a hanging runner. Omit reach
+        to keep a flower and its anthers rigid at the stem's current angle.
+        """
+        for _, _, z in self.points[len(self.wind):]:
+            weight = 1 if reach is None else min(1, max(0, (z-root.z)/reach))
+            self.wind.append((angle*weight, root.x, root.z, -root.y))
+
+    def finish(self, name, mat, *, project_uv=False, smooth=False, tile=4):
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata(self.points, [], self.faces)
+        if smooth:
+            mesh.shade_smooth()
         mesh.update()
         attr = mesh.color_attributes.new("COLOR_0", "BYTE_COLOR", "POINT")
         for i, c in enumerate(self.colors):
             attr.data[i].color = c
+        if self.wind:
+            assert len(self.wind) == len(self.points)
+            # Custom vector attributes are exported without axis conversion.
+            mesh.attributes.new("_PIVOT", "FLOAT_VECTOR", "POINT")
+            flex = mesh.attributes.new("_FLEX", "FLOAT", "POINT")
+            pivot = mesh.attributes["_PIVOT"]
+            for i, (angle, x, y, z) in enumerate(self.wind):
+                flex.data[i].value = angle
+                pivot.data[i].vector = (x, y, z)
         if project_uv:
             uv = mesh.uv_layers.new()
             for face in mesh.polygons:
                 ax = max(range(3), key=lambda i: abs(face.normal[i]))
                 for l in face.loop_indices:
                     p = mesh.vertices[mesh.loops[l].vertex_index].co
-                    uv.data[l].uv = (p[(ax + 1) % 3] / 4, p[(ax + 2) % 3] / 4)
+                    uv.data[l].uv = (p[(ax + 1) % 3] / tile, p[(ax + 2) % 3] / tile)
         obj = bpy.data.objects.new(name, mesh)
         bpy.context.collection.objects.link(obj)
         mesh.materials.append(mat)
+        return obj
 
     def bridge(self, a, b):
         for j in range(len(a)):
@@ -81,7 +104,7 @@ class Mesh:
     def face(self, points, color):
         self.faces.append(tuple(self.point(p, color) for p in points))
 
-    def beam(self, start, end, radius, color, sides=5):
+    def beam(self, start, end, radius, color, sides=5, *, caps=True):
         """A spar, rope or strut between two arbitrary points."""
         axis = (Vector(end) - Vector(start)).normalized()
         u = axis.orthogonal().normalized() * radius
@@ -89,4 +112,5 @@ class Mesh:
         offsets = [u * cos(tau * i / sides) + v * sin(tau * i / sides) for i in range(sides)]
         a, b = [[self.point(Vector(p) + delta, color) for delta in offsets] for p in (start, end)]
         self.bridge(a, b)
-        self.faces.extend([tuple(reversed(a)), tuple(b)])
+        if caps:
+            self.faces.extend([tuple(reversed(a)), tuple(b)])

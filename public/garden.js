@@ -2,121 +2,117 @@
 // belong to a segment, while the source meshes live for the entire walk.
 import * as THREE from 'three';
 import { seededRand } from './gallery-math.js';
+import { borderLayout, LAMP_SEAT } from './borders.js';
+import { footlightGlass } from './footlights.js';
+import { detailLevel, MEADOW_DETAIL, MEADOW_BLEND, HORIZON,
+  FOOTLIGHT_DETAIL, FOOTLIGHT_BLEND, FOOTLIGHT_CENTRE } from './scenery.js';
+import { cascade } from './waterfall.js';
 
-// Sheets of falling water spill from the island lip. The first metre turns
-// outwards over the ledge. The long tail widens and breaks up into spray.
-function cascade(time) {
-  const geometry = new THREE.PlaneGeometry(1, 1, 1, 32);
-  const material = new THREE.ShaderMaterial({
-    uniforms: { time },
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        float t = 1. - uv.y;
-        vec3 p = vec3(position.x * (1. + t*t), -t*t*24., 3.2 * (1. - exp(-9.*t)) + t);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
-      }`,
-    fragmentShader: `
-      varying vec2 vUv;
-      uniform float time;
-      void main() {
-        float t = 1. - vUv.y;
-        float u = vUv.x + .025*sin(t*14. + time*1.8);
-        float flow = t*34. - time*5.;
-        float strands = sin(u*81.+sin(flow))*.085 + .12*sin(u*29.+.45*sin(flow*.72));
-        strands += .08*sin(u*132. + sin(u*16.)*9. + flow);
-        strands += .05*sin(flow*2.7 + sin(u*25.)*3.);
-        float a = smoothstep(.0,.17,min(u,1.-u)) * (1.-smoothstep(.08,1.,t));
-        vec3 water = mix(vec3(.23,.42,.94),vec3(.82,.95,1.),.58+strands);
-        gl_FragColor = vec4(water, a*(.43+strands));
-        #include <colorspace_fragment>
-      }`,
-  });
-  return new THREE.Mesh(geometry, material);
-}
-
-// Thin, faceted paper shells. Each segment has a small seeded group, carried
-// by the same slow lift as the floating islands. The base burns hottest.
-function lanternShell() {
-  const profile = [[.16,0],[.27,.24],[.28,.62],[.22,.75],[.02,.81]];
-  const geometry = new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 8);
-  const colors = [];
-  for (let i = 0; i < geometry.attributes.position.count; i++) {
-    const y = geometry.attributes.position.getY(i);
-    colors.push(3.8-y*3., 1.28-y*1.43, .38-y*.46);
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  return new THREE.Mesh(geometry, material);
-}
-
-const planting = ['footlight', 'shade', 'foliage-0', 'foliage-1', 'petals-0', 'petals-1'];
+const plants = ['groundcover-0', 'foliage-0', 'foliage-1', 'petals-0', 'petals-1'];
+const planting = ['footlight', 'shade', ...plants];
+const levels = ['footlight', ...plants];
 const requiredParts = [
-  'observatory', 'windows', 'meridian', 'crag', 'grove', 'orbit', 'orbit-star',
-  'arch-tracery', 'arch-drops', ...planting,
+  'observatory', 'windows', 'meridian', 'crag', 'grove', 'orbit-stone', 'orbit', 'orbit-wheel', 'orbit-star',
+  'arch-tracery', 'arch-drops', ...planting, ...levels.map(name => 'far-' + name),
 ];
 
-export function skyGarden(kit, { pathFrame, width, length, mossMap, mossNormal, limestoneColor, glowTex }) {
+// Both sky kits use vertex colours. Optional wind data comes in pairs
+// and must cover every vertex, including the simplified meshes.
+function validSkyMesh(mesh) {
+  if (!mesh?.isMesh || !mesh.material?.isMeshStandardMaterial) return false;
+  const { position, normal, color, uv, _pivot, _flex } = mesh.geometry?.attributes ?? {};
+  if (position?.itemSize !== 3 || position.count < 3) return false;
+  const matches = (attr, size) => attr?.itemSize === size && attr.count === position.count;
+  return matches(normal, 3) && (matches(color, 3) || matches(color, 4)) &&
+    (!uv || matches(uv, 2)) &&
+    ((!_pivot && !_flex) || (matches(_pivot, 3) && matches(_flex, 1)));
+}
+
+// Keep a conservative set of patches for each level. The shader can then
+// blend individual stems, including at the ends of a 16 m bed. Each batch
+// contains at most 24 patches, so its visibility fits in one bit mask.
+function patchVisibility(near, far, origin) {
+  const patches = [];
+  for (const mesh of [near,far]) {
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+    mesh.computeBoundingSphere();
+  }
+  const bounds = near.geometry.boundingSphere.clone().union(far.geometry.boundingSphere);
+  for (let i = 0; i < near.count; i++) {
+    const matrix = new THREE.Matrix4(), color = new THREE.Color();
+    near.getMatrixAt(i,matrix);
+    near.getColorAt(i,color);
+    const sphere = bounds.clone().applyMatrix4(matrix).translate(origin);
+    patches.push({ matrix, color, sphere });
+  }
+  function compact(mesh, mask) {
+    let n = 0;
+    for (let i = 0; i < patches.length; i++) {
+      if (!(mask & (1 << i))) continue;
+      mesh.setMatrixAt(n,patches[i].matrix);
+      mesh.setColorAt(n++,patches[i].color);
+    }
+    mesh.count = n;
+    mesh.visible = n > 0;
+    if (n) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+    }
+  }
+  let lastNear = -1, lastFar = -1;
+  return (eye, low, frustum) => {
+    let detail = 0, coarse = 0;
+    for (let i = 0; i < patches.length; i++) {
+      const { sphere } = patches[i];
+      if (frustum && !frustum.intersectsSphere(sphere)) continue;
+      const d = sphere.center.distanceTo(eye);
+      if (d - sphere.radius >= HORIZON) continue;
+      if (!low && d - sphere.radius < MEADOW_DETAIL) detail |= 1 << i;
+      if (low || d + sphere.radius > MEADOW_BLEND) coarse |= 1 << i;
+    }
+    if (detail !== lastNear) compact(near,detail);
+    if (coarse !== lastFar) compact(far,coarse);
+    lastNear = detail;
+    lastFar = coarse;
+  };
+}
+
+export function skyGarden(kit, { pathFrame, width, length, fog }) {
   if (!kit) return null;
   // Validate the entire kit before changing materials or streaming the first segment.
   const meshes = new Map();
   for (const name of requiredParts) {
     const mesh = kit.getObjectByName(name);
-    if (!mesh?.isMesh || !mesh.geometry || !mesh.material?.isMeshStandardMaterial) {
+    if (!validSkyMesh(mesh)) {
       console.warn(`Missing or invalid sky-garden mesh "${name}". Continuing without the garden.`);
       return null;
     }
     meshes.set(name, mesh);
   }
   const part = name => meshes.get(name);
-  part('observatory').material.map = limestoneColor;
-  part('observatory').material.color.setScalar(2.25);
-  const rock = part('crag').material;
-  rock.map = mossMap;
-  rock.color.setScalar(3.4);
-  rock.normalMap = mossNormal;
-  rock.normalScale.setScalar(.7);
+  for (const name of levels) {
+    const distance = name === 'footlight' ? FOOTLIGHT_DETAIL : MEADOW_DETAIL;
+    detailLevel(part(name).geometry, distance);
+    detailLevel(part('far-'+name).geometry, -distance);
+  }
   const light = new THREE.MeshBasicMaterial({ vertexColors: true,
     color: new THREE.Color(2.3, 1.69, 1.13) });
-  for (const name of ['windows', 'shade', 'arch-drops', 'orbit-star']) part(name).material = light;
-  const bloom = part('petals-0').material;
-  bloom.emissive.setHex(0x7c58e7);
-  bloom.emissiveIntensity = .24;
+  fog?.(light);
+  for (const name of ['windows', 'arch-drops', 'orbit-star']) part(name).material = light;
+  part('shade').material = footlightGlass();
+  fog?.(part('shade').material);
+  part('foliage-0').material.color.setScalar(1.18);
+  part('petals-0').material.color.setScalar(1.24);
   const p = new THREE.Vector3(), tan = new THREE.Vector3(), side = new THREE.Vector3();
   const dummy = new THREE.Object3D();
   const time = { value: 0 };
-  const falls = cascade(time);
-  const shell = lanternShell();
-  const glow = new THREE.SpriteMaterial({
-    map: glowTex, color: 0xff852d, transparent: true, opacity: .6,
-    depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
-  });
-
-  function skyLights(seg, start) {
-    const rng = seededRand(seg.idx * 97 + 919);
-    const count = seg.idx % 3 === 1 ? 5 : 2;
-    for (let i = 0; i < count; i++) {
-      pathFrame(start + length*rng(), p, tan, side);
-      const lantern = shell.clone();
-      const sign = (seg.idx + i) % 2 ? 1 : -1;
-      lantern.position.copy(p).addScaledVector(side, sign*(10+rng()*19));
-      lantern.position.y += rng()*14 + 1;
-      const halo = new THREE.Sprite(glow);
-      halo.position.y = .35;
-      halo.scale.setScalar(2.8);
-      lantern.add(halo);
-      lantern.scale.setScalar(.46+rng()*.58);
-      lantern.rotation.z = rng()*.32-.16;
-      seg.group.add(lantern);
-      seg.bobbers.push({ obj: lantern, base: lantern.position.y, amp: .74, phase: rng()*6 });
-    }
-  }
+  const falls = cascade(time, part('crag').userData);
 
   function arch() {
     const g = new THREE.Group();
-    g.add(part('arch-tracery').clone(), part('arch-drops').clone());
+    const drops = part('arch-drops').clone();
+    drops.userData.aoSolid = true;
+    g.add(part('arch-tracery').clone(), drops);
     return g;
   }
 
@@ -125,9 +121,13 @@ export function skyGarden(kit, { pathFrame, width, length, mossMap, mossNormal, 
     const spire = new THREE.Group();
     const observatory = seg.idx % 14 === 1;
     spire.name = observatory ? 'Observatory' : 'Star dial';
-    const parts = observatory ? ['observatory','windows','meridian'] : ['orbit','orbit-star'];
+    const parts = observatory ? ['observatory','windows','meridian'] : ['orbit-stone','orbit','orbit-wheel','orbit-star'];
     for (const name of ['crag', 'grove', ...parts]) {
       const mesh = part(name).clone();
+      if (name === 'orbit-wheel') {
+        mesh.position.y = 7.2; // axis height in sky_dial.py
+        seg.dial = mesh;
+      }
       mesh.castShadow = false;
       spire.add(mesh);
     }
@@ -139,102 +139,153 @@ export function skyGarden(kit, { pathFrame, width, length, mossMap, mossNormal, 
       spire.position.set(-15, 8, -55);
       spire.rotation.y = .23;
     }
-    for (const [angle, w] of [[.36,1.6],[.52,.56],[2.58,1.2]]) {
-      const sheet = falls.clone();
-      sheet.position.set(Math.sin(angle)*6, -.24, Math.cos(angle)*6);
-      sheet.rotation.y = angle;
-      sheet.scale.x = w;
-      sheet.frustumCulled = false;
-      spire.add(sheet);
-    }
+    if (falls) spire.add(falls.clone());
     seg.group.add(spire);
     seg.bobbers.push({ obj: spire, base: spire.position.y, amp: .36, phase: s });
   }
 
   function place(seg) {
     const rng = seededRand(seg.idx*541+411);
+    const cover = seededRand(seg.idx*919+97);
     const start = seg.idx*length;
     if (seg.idx % 7 === 1) tower(seg, start + length/2);
-    if (seg.idx > 0) skyLights(seg, start);
 
-    // Coarse LOD excludes individual petals and blades in the distance.
-    const meadow = new THREE.Group();
+    // Both detail levels start with the same transforms and colors.
+    seg.footlights = [];
+    const meadow = new THREE.Group(), lamps = new THREE.Group();
+    pathFrame(start+length/2, meadow.position, tan, side);
+    lamps.position.copy(meadow.position);
+    (seg.road || seg.group).add(meadow,lamps);
+    const { bays, center, curb, post } = seg.border || borderLayout(seg.idx,length,width);
+    const lampCount = bays.filter(bay => bay.lamp).length;
     const batches = new Map();
     for (const name of planting) {
       const proto = part(name);
       const lamp = name === 'footlight' || name === 'shade';
-      const mesh = new THREE.InstancedMesh(proto.geometry, proto.material, lamp ? 8 : 24);
+      const mesh = new THREE.InstancedMesh(proto.geometry, proto.material, lamp ? lampCount : bays.length);
       mesh.name = name;
       mesh.count = 0;
-      mesh.receiveShadow = !lamp;
+      mesh.receiveShadow = name !== 'shade';
+      // The opaque diffuser hides the plants behind it in the AO prepass.
+      if (name === 'shade') mesh.userData.aoSolid = true;
       batches.set(name, mesh);
-      (lamp ? seg.group : meadow).add(mesh);
+      (lamp ? lamps : meadow).add(mesh);
       seg.disposables.push(mesh);
     }
-    function add(name) {
+    const tint = new THREE.Color();
+    function add(name, color) {
       const mesh = batches.get(name);
       dummy.updateMatrix();
+      if (color) mesh.setColorAt(mesh.count, color);
       mesh.setMatrixAt(mesh.count++, dummy.matrix);
     }
-    for (const sign of [-1, 1]) {
-      for (let j = 0; j < 12; j++) {
-        const s = start + (j+.5)*length/12;
-        pathFrame(s, p, tan, side);
-        const angle = Math.atan2(-tan.x,-tan.z);
-        if (j % 3 === 0) {
-          dummy.position.copy(p).addScaledVector(side, sign*(width/2+.16));
-          dummy.position.y += .16;
-          dummy.rotation.set(0, angle, 0);
-          dummy.scale.setScalar(.84);
-          add('footlight');
-          add('shade');
-        }
-        if (rng() < .15) continue;
-        dummy.position.copy(p).addScaledVector(side, sign*(width/2-.17+rng()*.22));
-        dummy.position.y += .09;
-        dummy.rotation.set(0, angle + rng()*.25 - .125 + (sign < 0 ? Math.PI : 0), 0);
-        dummy.scale.set(1 + rng()*.42, .54 + rng()*.86, .88 + rng()*.33);
-        const variant = rng() < .5 ? 0 : 1;
-        add('foliage-'+variant);
-        if (rng() < .78) add('petals-'+variant);
+    const end = new THREE.Vector3();
+    for (const { a, b, s, sign, lamp } of bays) {
+      if (lamp) {
+        pathFrame(s,p,tan,side);
+        dummy.position.copy(p).addScaledVector(side,sign*curb).sub(lamps.position);
+        dummy.position.y += LAMP_SEAT;
+        dummy.rotation.set(0,Math.atan2(-tan.x,-tan.z),0);
+        dummy.scale.setScalar(.84);
+        add('footlight');
+        add('shade');
+        seg.footlights.push(new THREE.Vector3(0,FOOTLIGHT_CENTRE,0).applyMatrix4(dummy.matrix).add(lamps.position));
       }
+      // Cut the planting back from the large keeper's lamp. Its stone
+      // footing occupies the whole width of this side of the bed.
+      let from = a, to = b;
+      if (post && sign === post.sign) {
+        if (s < post.s) to = Math.min(to,post.s-.42);
+        else from = Math.max(from,post.s+.42);
+      }
+      if (to-from < .32) continue;
+      // Fit both layers to the grade and length of the planted strip.
+      pathFrame(from,p,tan,side);
+      p.addScaledVector(side,sign*center);
+      pathFrame(to,end,tan,side);
+      end.addScaledVector(side,sign*center);
+      const span = tan.subVectors(end,p).length();
+      tan.normalize();
+      dummy.position.lerpVectors(p,end,.5).sub(meadow.position);
+      dummy.position.y += .072;
+      const pitch = Math.asin(tan.y), yaw = Math.atan2(-tan.x,-tan.z);
+      dummy.rotation.set(pitch,yaw,0,'YXZ');
+      if (cover()<.5) dummy.rotateY(Math.PI);
+      dummy.scale.set(.84+cover()*.2,.75+cover()*.59,span*(.68+cover()*.1));
+      add('groundcover-0',tint.setRGB(.76+cover()*.42,.74+cover()*.32,.84));
+
+      if (rng() < .15 || span < .48) continue;
+      dummy.position.addScaledVector(side,(rng()-.5)*.032);
+      dummy.rotation.set(pitch,yaw,0,'YXZ');
+      dummy.rotateY((rng()-.5)*.05 + (sign < 0 ? Math.PI : 0));
+      dummy.scale.set(.6+rng()*.094,.74+rng()*.73,span*(.61+rng()*.08));
+      const variant = rng() < .5 ? 0 : 1;
+      const warm = rng();
+      add('foliage-'+variant, tint.setRGB(.78 + warm*.52, .88 + warm*.18, 1.11 - warm*.36));
+      if (rng() < .77) add('petals-'+variant, tint.setRGB(1.21 - warm*.52, .92, .78 + warm*.42));
     }
-    seg.group.add(meadow);
-    seg.meadow = meadow;
-    seg.center = p.clone();
-    pathFrame(start+length/2, seg.center, tan, side);
+    const coarse = new THREE.Group();
+    meadow.add(coarse);
+    function simpler(name, parent) {
+      const near = batches.get(name);
+      const far = new THREE.InstancedMesh(part('far-'+name).geometry, near.material, 0);
+      far.name = 'far-'+name;
+      // Lamps always draw as a complete row. Plant batches are compacted
+      // independently, so each needs its own copy of the instance data.
+      far.instanceMatrix = name === 'footlight' ? near.instanceMatrix : near.instanceMatrix.clone();
+      far.instanceColor = near.instanceColor?.clone() ?? null;
+      far.count = near.count;
+      far.receiveShadow = true;
+      parent.add(far);
+      seg.disposables.push(far);
+      return far;
+    }
+    const cull = plants.map(name => patchVisibility(batches.get(name),simpler(name,coarse),meadow.position));
+    const farBody = simpler('footlight',lamps);
+    seg.updateMeadow = (eye, low, frustum) => {
+      const d = meadow.position.distanceTo(eye);
+      // Keep each draw until every lamp in the row has finished blending.
+      // The shared glass is always present.
+      batches.get('footlight').visible = !low && seg.footlights.some(p =>
+        p.distanceToSquared(eye) < FOOTLIGHT_DETAIL**2);
+      farBody.visible = low || seg.footlights.some(p =>
+        p.distanceToSquared(eye) > FOOTLIGHT_BLEND**2);
+      meadow.visible = d < HORIZON + length/2 + width/2;
+      if (!meadow.visible) return;
+      for (const update of cull) update(eye,low,frustum);
+    };
   }
   return { place, arch, update(t) { time.value = t; } };
 }
 
 // A separate kit keeps the bridge garden available if these assets fail to load.
-export function skyLandmarks(kit, { pathFrame, length, limestoneColor }) {
+export function skyLandmarks(kit, { pathFrame, length, fog }) {
   if (!kit) return null;
   const parts = {
-    balloon: ['balloon', 'burner'],
-    mill: ['mill', 'mill-windows', 'sails'],
-    aqueduct: ['aqueduct', 'beacons'],
+    balloon: ['balloon', 'basket', 'basket-metal', 'burner'],
+    mill: ['mill', 'mill-copper', 'mill-windows', 'sails', 'mill-crag', 'mill-grove'],
+    aqueduct: ['aqueduct', 'aqueduct-copper', 'beacons', 'aqueduct-crag', 'aqueduct-grove'],
   };
   const models = {};
   const light = new THREE.MeshBasicMaterial({
     vertexColors: true, color: new THREE.Color(2.4, 1.58, .95),
   });
+  fog?.(light);
   for (const [name, names] of Object.entries(parts)) {
     const model = new THREE.Group();
     model.name = name;
     for (const part of names) {
       const mesh = kit.getObjectByName(part);
-      if (!mesh?.isMesh || !mesh.geometry?.attributes.color || !mesh.material?.isMeshStandardMaterial) {
+      if (!validSkyMesh(mesh)) {
         console.warn(`Missing or invalid landmark "${part}". Continuing without the landmarks.`);
         return null;
       }
       const copy = mesh.clone();
       copy.castShadow = copy.receiveShadow = false;
       if (['burner', 'mill-windows', 'beacons'].includes(part)) copy.material = light;
-      else if (part === 'aqueduct' || part === 'mill') {
-        copy.material.map = limestoneColor;
-        copy.material.color.setScalar(3.05);
-      } else copy.material.color.setScalar(part === 'balloon' ? 1.72 : 1.25);
+      else if (part === 'balloon' || part === 'sails') {
+        copy.material.color.setScalar(part === 'balloon' ? 1.72 : 1.25);
+      }
       if (part === 'sails') copy.position.set(0, 7.8, 3.4);
       model.add(copy);
     }

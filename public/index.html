@@ -12,7 +12,7 @@
 </script>
 </head>
 <body>
-<canvas id="scene" aria-label="An endless gallery of photographs above the clouds"></canvas>
+<canvas id="scene" tabindex="-1" aria-label="An endless gallery of photographs above the clouds"></canvas>
 <div id="vignette"></div>
 
 <div id="veil">
@@ -23,6 +23,7 @@
   </header>
   <p id="veil-hint" hidden></p>
   <div class="entrance">
+    <button id="retry-btn" hidden>Try again</button>
     <button id="enter-btn" hidden>
       <svg viewBox="0 0 300 62" aria-hidden="true">
         <path d="M27 4H273Q276 14 295 31Q276 48 273 58H27Q24 48 5 31Q24 14 27 4Z" fill="#101930" fill-opacity=".91"/>
@@ -94,6 +95,11 @@
 </div>
 <div id="fade"></div>
 
+<dialog id="graphics-lost" aria-label="Graphics paused">
+  <p>Waiting for the graphics device to reconnect…</p>
+  <button id="reload-btn">Reload gallery</button>
+</dialog>
+
 <aside id="plate-panel" hidden>
   <div>
     <p id="plate-kicker"></p>
@@ -102,6 +108,22 @@
   </div>
   <button id="plate-return">Return to the path <kbd>Esc</kbd></button>
 </aside>
-<script type="module" src="/main.js"></script>
+<script type="module">
+  const retry = document.getElementById('retry-btn');
+  retry.onclick = document.getElementById('reload-btn').onclick = () => location.reload();
+  // Module loading and renderer creation can fail before the game boots.
+  import('/main.js').catch(error => {
+    console.error(error);
+    const graphics = /WebGL/i.test(error.message);
+    document.getElementById('veil-status').textContent =
+      graphics ? 'WebGL 2 unavailable' : 'Gallery unavailable';
+    const hint = document.getElementById('veil-hint');
+    hint.textContent = graphics
+      ? 'Enable hardware acceleration and restart your browser, or try another browser with WebGL 2 support.'
+      : 'Check that the local gallery server is running, then try again.';
+    hint.hidden = retry.hidden = false;
+    document.querySelector('#veil footer').hidden = true;
+  });
+</script>
 </body>
 </html>

@@ -10,6 +10,66 @@ whatever stands in **Unreleased**.
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-01
+
+### Added
+
+- Wind moves grass, bellflowers, trees and hanging ivy together. Floating
+  paper lanterns drift and tilt in the same breeze. The system's reduced
+  motion setting keeps them still.
+- Empty photo folders now offer a link to the built-in Monet exhibition.
+- If WebGL 2 is unavailable, the gallery explains how to retry. A graphics
+  reset pauses the walk until the device recovers or you reload the gallery.
+
+### Changed
+
+- Raised the default scene budget from 3840 × 2160 to 5120 × 2880.
+  The new twilight sky uses a 4K or 8K panorama of clouds and stars,
+  selected for the display and GPU. A moving cloud layer sits below the
+  waterfalls. Photos still load up to 4,096 pixels on the long edge.
+- Rebuilt the floating islands with fractured ledges, moss and firs.
+  Water follows carved channels over the rim before breaking into
+  moonlit streams, foam and windblown spray.
+- Reworked the observatory, windmill and aqueduct with dressed stone,
+  recessed windows and weathered copper. A telescope projects through
+  the dome, the star dial turns around its jewel and the balloon carries
+  a woven basket with four lamps.
+- Stone vaults support the causeway. Stepped foundations, fitted curbs
+  and level lamp seats follow the slopes and bends. Moon phases adorn
+  the path arches and recessed lanterns light the wing gates.
+- Footlights cast light on the flower beds and paving. Hanging lamps
+  light the arches, and softer reflections preserve detail in the
+  stonework and metal.
+- Pictures sit in walnut-backed gilt frames with brass and enamel
+  plaques. Longer titles wrap onto a second line.
+- Map jumps reuse previews of repeated photographs. Placing trees and
+  roots on distant islands now requires fewer checks against the rock.
+- The updated Blender scenes use relative paths for textures and render
+  output so you can move the project between machines.
+
+### Fixed
+
+- Turning back keeps the path and landmarks in view. Distant scenery
+  fades into the sky, and islands and pines blend between detail levels.
+- Grass and flowers keep their height as you approach. Curb lights change
+  detail individually and keep their amber glow. Fixed white flashes on
+  plants and lamp posts during these transitions on NVIDIA OpenGL.
+- Long wing names wrap on both sides of each gate and in the map. The
+  gallery releases lettering textures when their last gate leaves view.
+- On small screens, close-ups leave room for the caption and plaque.
+  Map navigation no longer moves the walker or starts a tour, and closing
+  the map restores keyboard focus even after a jump.
+- Missing, unreadable or corrupt photos show a **Photo unavailable** card.
+  Guided tours skip them even when loading fails during a stop.
+- WebGL 2 devices without floating-point render targets automatically use
+  reduced effects. Incomplete garden models no longer block startup.
+- The local server revalidates cached photos, scripts and models. Direct
+  photo requests respect the scanner's folder depth, hidden file and
+  symbolic link exclusions.
+- Website screenshots wait for the requested photos to render, including
+  full detail on the inspected painting. Distant empty frames no longer
+  block capture.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added
@@ -342,7 +402,8 @@ whatever stands in **Unreleased**.
   versions, npm publishing via OIDC trusted publishing, and the official
   site on GitHub Pages.
 
-[Unreleased]: https://github.com/acaylor/the-winding-gallery/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/acaylor/the-winding-gallery/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/acaylor/the-winding-gallery/compare/v0.6.0...v0.7.0

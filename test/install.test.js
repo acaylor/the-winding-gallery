@@ -47,11 +47,16 @@ async function withInstalledGallery(tmp, args, check) {
 test('the packed tarball installs and serves the app end to end', { timeout: 120_000 }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'winding-install-'));
   try {
-    const tarball = execFileSync('npm', ['pack', '--pack-destination', tmp], {
+    const [packed] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', tmp], {
       cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim().split('\n').pop();
+    }));
+    for (const file of packed.files) {
+      assert.doesNotMatch(file.path, /^(?:assets|docs|test|photos|_site|\.playwright-cli)\//,
+        `${file.path} is local development content`);
+      assert.doesNotMatch(file.path, /\.blend\d*$/, 'editable scenes stay in the repository');
+    }
     execFileSync('npm', [
-      'install', path.join(tmp, tarball),
+      'install', path.join(tmp, packed.filename),
       '--no-audit', '--no-fund', '--loglevel=error',
     ], { cwd: tmp, stdio: 'pipe' });
 
@@ -70,9 +75,13 @@ test('the packed tarball installs and serves the app end to end', { timeout: 120
 
       for (const p of [
         '/', '/main.js', '/gallery-math.js',
-        '/sky.js', '/garden.js', '/photos.js', '/meridian.svg',
+        '/sky.js', '/garden.js', '/islands.js', '/waterfall.js', '/wind.js', '/photos.js',
+        '/footlights.js', '/lanterns.js', '/causeway.js', '/borders.js', '/scenery.js',
+        '/meridian.svg', '/finishes.js', '/frames.js', '/assets/walnut.webp',
         '/assets/cormorant-garamond.woff2', '/assets/cormorant-OFL.txt',
-        '/assets/afterglow.webp', '/assets/lroc-color.jpg',
+        '/assets/afterglow.webp', '/assets/clouds.webp', '/assets/lroc-color.jpg',
+        '/assets/twilight-4k.webp', '/assets/twilight-8k.webp', '/assets/foundry.webp',
+        '/assets/keeper-lantern.glb', '/assets/gallery-plinth.glb',
         '/assets/mossy-rock.webp', '/assets/mossy-rock-normal.webp',
         '/assets/sky-garden.glb', '/assets/sky-landmarks.glb',
         ...demo.photos.map(photo => photo.src),

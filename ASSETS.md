@@ -80,12 +80,51 @@ and map use this same compass and winding path.
 
 ## Sky panorama
 
+The twilight panoramas and lower cloud layer are original [MIT-licensed](LICENSE) renders.
+[`scripts/build-sky.cpp`](scripts/build-sky.cpp) traces rays through a
+three-dimensional cloud field and samples occlusion toward the setting sun
+and the open sky. It draws the cirrus, galactic dust lanes and faint stars
+from seeded noise and point samples. Each panorama covers 180° and wraps
+twice around the dome. The Moon, aurora, mist and brighter stars remain
+separate. The browser samples the panorama once per visible sky fragment.
+
+| Shipped file | Dimensions | Use |
+| --- | --- | --- |
+| `public/assets/twilight-4k.webp` | 4096 × 1664 | Default through 2560 × 1440 physical pixels or when limited by the GPU |
+| `public/assets/twilight-8k.webp` | 8192 × 3328 | Larger drawing buffers on devices that support 8192-pixel textures |
+| `public/assets/clouds.webp` | 3072 × 3072 | View down through the mist on hardware that supports the tile at default quality |
+
+The overhead cloud tile uses an orthographic projection of the same cloud
+simulation. Its edges wrap in both directions. The renderer moves the
+clouds in world space beneath the bridge and fades them into the distant
+panorama. The low setting skips this download.
+
+The 8K master is rendered at native resolution. The smaller version is
+filtered in linear light. Rebuild with a C++17 compiler and ImageMagick 7
+with WebP support. OpenMP speeds up the render and is optional.
+
+```sh
+build=$(mktemp -d)
+g++ -std=c++17 -O3 -ffast-math -march=native -fopenmp scripts/build-sky.cpp -o "$build/sky"
+"$build/sky" > "$build/sky.ppm"
+magick "$build/sky.ppm" -quality 94 public/assets/twilight-8k.webp
+magick "$build/sky.ppm" -colorspace RGB -resize 50% -colorspace sRGB -quality 95 public/assets/twilight-4k.webp
+"$build/sky" --clouds > "$build/clouds.ppm"
+magick "$build/clouds.ppm" -quality 92 public/assets/clouds.webp
+```
+
+### Original loading and low-quality sky
+
 OpenAI’s built-in ImageGen tool (`image_gen`) generated the clouds and sky
 for [`public/assets/afterglow.webp`](public/assets/afterglow.webp). The
 original PNG’s C2PA record identifies ChatGPT and the GPT Image model
 (`gpt-image`) without a more specific revision. The gallery ships a
 2172 × 724 WebP, blends its ends, projects the Moon separately and uses
 the sky for reflections.
+
+The loading screen and low quality use this image. It also serves as
+the fallback when the device cannot display a 4K texture or neither
+twilight panorama loads.
 
 Under OpenAI’s [Terms of Use](https://openai.com/policies/terms-of-use/)
 and [Services Agreement §4](https://openai.com/policies/services-agreement/),
@@ -103,19 +142,78 @@ Composition: Landscape panorama, flat level horizon runs straight across 62% dow
 
 </details>
 
+## Procedural detail maps
+
+`scripts/build-detail.mjs` generates two original [MIT-licensed](LICENSE)
+linear data textures from seeded noise. Rebuild both with ImageMagick 7
+and `node scripts/build-detail.mjs`.
+
+| Shipped file | Size | Contents |
+| --- | --- | --- |
+| `public/assets/foundry.webp` | 1024 × 1024 | Pits and scuffs, roughness and oxidation in lossless RGB |
+| `public/assets/walnut.webp` | 1024 × 1024 | Grain and pore detail for color and relief, running along V |
+
+`public/finishes.js` uses the foundry map on metal at a scale of 56 cm per
+tile on the new props. The same noise provides subtle surface variation
+on frosted glass, flowers, grass, balloon cloth and sails. The browser
+applies these finishes to the shared materials before instancing.
+
 ## Blender sky garden
 
 [`assets/blender/sky-garden.blend`](assets/blender/sky-garden.blend) contains
 the observatory, brass meridian, star dial, floating crag, trees, arch inlays,
-pendant lights, footlights and two patches of bellflowers and grass.
+pendant lights, footlights, low rosettes and two patches of bellflowers and grass.
+The observatory's telescope projects through an opening in the copper dome.
+The dome, finder scope and armillary sphere share the `meridian` mesh.
+`scripts/sky_dial.py` builds the compass jewels and the star dial. Keep
+the wheel centred at its own origin in the export. The browser mounts
+`orbit-wheel` 7.2 m above the stone drum's origin and turns it around
+the local X axis inside the fixed `orbit` ring. The hour lights and
+central jewel share `orbit-star`.
+The arch's moon phases, stars and pendant lights are separate from its stone
+so the arch can stand on its own if the garden kit fails to load.
+`scripts/meadow.py` builds the folded leaves, seed heads, flower stems,
+buds and lobed bells. Each patch has a matching set of `far-` meshes
+with fewer profile samples and no individual stamens. The distant bells
+retain five lobes and share the same stem positions and wind pivots.
+A flowering patch uses 19,230 triangles nearby and 3,174 at distance or
+in low quality. The groundcover adds 1,080 or 180 triangles per patch. The `footlight`
+and `far-footlight` bodies share the `shade` insert. Keep the flange at
+local Y = 0 and the centre of the diffuser at Y = 0.635 m in glTF.
+The short tenon below the flange fits into the stone seat.
+
 `scripts/build-sky-garden.py` exports the named parts at their local origins to
 `public/assets/sky-garden.glb` before spacing them apart in the editable file.
 Keep the object names and vertex colors intact. `public/garden.js` assembles
-the landmarks, instances the planting and adds moving water and paper lanterns.
+the landmarks, instances the planting and adds moving water.
 If any required mesh is missing or invalid, the walk continues without the
 garden. The [studio preview](assets/blender/sky-garden-preview.png) uses the
 exported vertex colors. The script enlarges the trim, lights and flowers
 for inspection after saving the metre-scale models.
+
+## Floating paper lanterns
+
+`public/lanterns.js` builds the original lantern meshes in the browser.
+The close model uses 1,818 triangles for the folded paper, reed hoop,
+crossed supports, fuel cup and flame. The distant shell uses 208.
+The shader draws the compass print, seams and bindings and samples a
+shared 128 × 128 grain texture generated from a fixed seed. The lanterns
+remain available if the garden kit fails to load.
+
+## Vegetation and wind
+
+Keep custom attributes enabled when exporting the sky garden, landmarks
+and islands. `Mesh.bend` in `scripts/sky_mesh.py` assigns the vertices added
+since the last call to a single plant. `_PIVOT` is its root in local glTF
+coordinates (Y up, metres). `_FLEX` is the bend in radians at unit wind
+strength. It is zero at the base and negative for hanging ivy. Buds and
+flowers share the bend of their attachment point, including the stamens.
+Both meadow detail levels need identical roots to keep gusts in phase.
+
+`public/wind.js` supplies the same attributes for individual pines, grass
+tufts and hanging roots at load time. Pine trunks and needles share a pivot.
+The separate roots fitted to the rock stay fixed. Plants without these
+attributes remain still.
 
 ## Blender sky landmarks
 
@@ -124,8 +222,32 @@ are original [MIT-licensed](LICENSE) models. [The editable scene](assets/blender
 and [4K studio render](assets/blender/sky-landmarks-preview.webp) were built
 with Blender 5.3.1. Both sky kits use the mesh helpers in `scripts/sky_mesh.py`.
 `scripts/build-sky-landmarks.py` exports the named meshes with vertex colors
-to `public/assets/sky-landmarks.glb`. The browser adds the shared limestone
-texture to the stonework and turns the sails around their hub.
+to `public/assets/sky-landmarks.glb`. The browser turns the sails around the
+hub at (0, 7.8, 3.4) in glTF coordinates. The planting leaves room for the
+blades below the balcony. `test/garden.test.js` checks the full sweep.
+`scripts/sky_balloon.py` builds the woven basket and bindings, skids,
+burner and four lamps. The `basket` and `basket-metal` meshes retain
+their surface materials. The browser lights the flame and lamp glass
+from vertex colours on `burner`.
+
+Both sky kits use `scripts/sky_masonry.py` for staggered stonework, recessed
+windows and standing-seam roofs. The browser applies limestone color,
+roughness and relief to the masonry. The roofs and fittings use the
+foundry map on `meridian`, `mill-copper` and `aqueduct-copper`.
+
+Both kits use `scripts/sky_islands.py` to build the basalt cliffs, firs,
+shrubs and trailing ivy. Keep the rock and vegetation meshes separate so
+the browser can apply the Mossy Rock maps to the cliffs and backlight the
+foliage. The observatory and star dial share `crag` and `grove`. The mill
+and aqueduct use matching pairs with `mill-` and `aqueduct-` prefixes.
+
+The garden builder cuts two spillways into the cliff and exports
+`mainOutlet` and `sideOutlet` as glTF extras on `crag`. Keep custom
+properties enabled when re-exporting. Each array contains 17 quadratic
+curves across a channel. Each curve stores its start, control point and
+lip as three XYZ triples in glTF coordinates. `public/waterfall.js`
+samples those curves to build both falls. The Blender preview shows
+the stone channels. The moving water appears in the browser.
 
 ## Original Blender props
 
@@ -157,19 +279,30 @@ The helper also supplies consistent metre-scale UV projection to the kits.
 
 ## Blender architecture and paving
 
-The arch and waygate have individual beveled stone courses, recessed slate,
-and restrained brass inlay. Three corbel courses under each pier reach inward to
+The arch has 19 moulded wedges backed by a continuous mortar bed.
+Each cut stone gets its own texture offset. The waygate has a recessed
+inscription panel on each face and an open lantern bay over each pier.
+Both models share the limestone and lichen maps at runtime. The Blender
+files include the limestone maps for editing. Three corbel courses reach inward to
 2.5 m from the path centre, overlapping the 2.8 m half-width of the causeway.
-They remain below walking level. Labels and lantern sockets retain their original
-positions. Both kits use the shared limestone surface.
+They remain below walking level. Keep the labels at Z ±0.52 m and the
+lantern light centres at X ±3.5 m, Y 4.19 m in glTF coordinates.
+
+`public/causeway.js` builds the vaults and stepped foundations along the
+path at runtime. The dressed blocks use the arch's limestone finish.
+The fractured underside uses the island's Mossy Rock maps. Each slab
+sits 7 cm below the centre of the road at the exhibit and stays level
+across its full width, including on a climb. The same slab fits the
+procedural plinth if the model fails to load.
 
 The paving kit contains `curb-1` through `curb-3` and `flagstone-1` through
-`flagstone-2`. Flags are approximately .90 × .12 × .965 m in runtime X/Y/Z.
-Six columns and sixteen rows cover each 16 m segment, with staggered cross-joints,
-narrow gaps, worn centre tones, and shared geometry/materials. Two instance
-batches draw all 96 flags. Three additional batches draw the curbs. The underlying
-ribbon is a recessed mortar bed; a failed kit load retains the old textured path.
-A full tangent/side/up basis keeps both flags and curbs upright on slopes.
+`flagstone-2`. Source flags measure approximately .90 × .12 × .965 m in X/Y/Z.
+`public/borders.js` scales each stone to the curve and slope of its course.
+Two instance batches draw all 96 flags in six columns with staggered joints.
+Three batches draw 24 curbs, with one whole stone under each footlight.
+The space between flags and curbs holds two 46 cm planting beds. The soil
+reuses the Mossy Rock maps with a finer, rotated projection. The underlying
+mortar ribbon retains the original paving texture if the kit fails to load.
 
 Flags receive shadows but do not cast into every point-light cube; default quality
 gets joint contact from GTAO. Curbs and architecture cast and receive shadows.
@@ -180,57 +313,65 @@ Segment cleanup disposes instance buffers, never the shared prototypes.
 The three pines have irregular branch tiers, secondary twigs, directional needle
 sprays, and small dark rounded inner crowns that remain legible when needles
 become subpixel. Near and far geometry share the same branch/crown locations.
-Needles are opaque geometry: no alpha sorting, additional textures, or shader
-extensions. Bark reuses the CC0 Bark012 maps. Only the 280-triangle root mesh is
-copied and fitted per tree; the rest is shared. Detail switches at 55 m (30 m in
-low quality) with 15% hysteresis. Trees and fitted roots follow island bobbing.
+Needles are opaque geometry and share the garden's backlighting treatment.
+Bark reuses the CC0 Bark012 maps. Only the 280-triangle root mesh is
+copied and fitted per tree. All other geometry is shared. Pines blend to
+the simpler mesh over the last 16% of their 55 m detail range (30 m in
+low quality). Trees and fitted roots follow island bobbing.
 
 The island kit contains three separately shaped masses: a broad mesa, an extended
 prow, and a squat buttress. Distinct footprints, shear directions, and fracture
-profiles replace the previous shared ring stack. Small edge bevels and weighted
-normals preserve broad rock planes. Far meshes are reduced from each actual near
-mesh, keeping its silhouette. Detail switches at 70 m (35 m in low quality) with
-15% hysteresis. Only near meshes cast shadows at default quality; all levels
-receive them. Attachment raycasts always sample the near geometry. Scanned rocks
-serve as a fallback when the island kit is unavailable.
+profiles distinguish the three designs. The builder subdivides each beveled
+mass and displaces the rock at two scales before projecting the stone UVs.
+It casts rays onto the displaced rims to plant shrubs and ivy. Each near
+island uses 6,992–7,724 triangles of rock and 2,112–2,180 of vegetation.
+The far meshes preserve the silhouette in 594–656 triangles and omit the
+rim plants. Islands use the same 16% blend as the pines, ending at
+70 m (35 m in low quality).
+Only near rocks cast shadows at default quality. Both levels receive them.
+Attachment raycasts always sample the near rock. Scanned rocks serve as a
+fallback when the island kit is unavailable.
 
 Preserve `pine-N-near-wood`, `pine-N-near-needles`, `pine-N-far-wood`,
-`pine-N-far-needles`, `pine-N-roots`, `island-N-near`, and `island-N-far` names.
+`pine-N-far-needles`, `pine-N-roots`, `island-N-near`, `island-N-growth`,
+and `island-N-far` names.
 The loaders use those names to assemble shared detail levels.
 
 ## Frame inlays and existing props
 
-`gallery-frame-corner.glb` is the original MIT-licensed brass leaf-and-diamond
-inlay. Its geometry and material are shared. Four positive-scale, rotated
-instances now draw all corners of each frame in **one draw call**, retaining
-2,576 triangles per photo. Instance matrices and bounds update when the photo's
-true dimensions arrive. Failed loading leaves the original molded frame.
+`gallery-frame-corner.glb` is an original MIT-licensed laurel and diamond
+inlay. Four rotated instances share one draw call and use 3,632 triangles
+per photo. The stepped frame profile, instance matrices and bounds update
+when the photo dimensions arrive. The molding works without the inlay.
 
-Lantern and plinth source assets retain PR 24's patina vertex colors, material
-roughness and stone UVs. Their GLBs are approximately 787 and 542 KiB respectively.
-Lantern halo animation now scales the authored opacity instead of replacing it,
-so the smaller default-quality halo survives flicker updates.
+`public/frames.js` builds the gilded molding around the original image
+opening and fits walnut boards into the back. A crossbar spans the easel
+posts even for narrow portraits. Corner straps and a compass rose fasten
+to the reverse. Each plaque has a shared beveled brass surround and an
+opaque enamel face. A single title mask supplies the incised relief and
+gold lettering, using the gallery's Cormorant typeface.
+
+The lantern has a vented hood, a joined scroll, panel guards and cylindrical
+UVs on the glass for the emissive gradient. The plinth has tapered slate
+panels, compass inlays and two supports behind the label. Both props retain
+their vertex shading and use a separate UV scale for the stonework.
 
 ## Rebuild and inspect
 
-Use Blender 5.2+ with its bundled MeshOptimizer exporter. Sources, studio scenes,
-and refreshed previews are in `assets/blender/`; development sources do not ship
-in the npm package. Rebuild the changed surface and kits in this order:
+The latest rebuild used Blender 5.3.1 with its bundled MeshOptimizer exporter.
+The editable scenes and studio previews in `assets/blender/` stay out of
+the npm package. Run the following commands in order to rebuild the kits.
 
 ```sh
+node scripts/build-detail.mjs
 blender -b --python scripts/gallery-stone.py
+blender -b --factory-startup --python scripts/build-gallery-assets.py
 blender -b --python scripts/build-gallery-architecture.py
 blender -b --python scripts/build-gallery-paving.py
 blender -b --python scripts/build-gallery-islands.py
 blender -b --python scripts/build-gallery-pines.py
 blender -b -noaudio --factory-startup --python-exit-code 1 --python scripts/build-sky-garden.py
 blender -b --factory-startup --python-exit-code 1 --python scripts/build-sky-landmarks.py
-```
-
-To rebuild the unchanged lantern, plinth, and frame-inlay assets:
-
-```sh
-blender -b --python scripts/build-gallery-assets.py
 ```
 
 Review the entrance at `?demo`, the first arch at `?demo&auto&s=24`, and the

@@ -1,9 +1,18 @@
 // ✦ The Winding Gallery ✦
 // An endless winding sky-path hung with your photographs.
 import * as THREE from 'three';
-import { photoCache } from './photos.js';
+import { finishProp, wgShaderTag } from './finishes.js';
+import { createFootlights } from './footlights.js';
+import { createLanterns } from './lanterns.js';
+import { STREAM_RADIUS, FADE_START, HORIZON, streamSegments, blendLevels, fadeScenery } from './scenery.js';
+import { borderLayout, layPaving, plantingBeds, POST_SEAT } from './borders.js';
+import { causeway, PLINTH_DROP, PLINTH_OFFSET } from './causeway.js';
+import { islandSurface, fitPineRoots } from './islands.js';
+import { createFrames } from './frames.js';
+import { photoCache, photoProgress } from './photos.js';
 import { skyGarden, skyLandmarks } from './garden.js';
-import { buildSky, moonDirection as MOON_DIR } from './sky.js';
+import { bindStem, createWind } from './wind.js';
+import { buildSky, moonDirection as MOON_DIR, supportsHDR } from './sky.js';
 import { GLTFLoader } from '/vendor/three-addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/vendor/three-addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from '/vendor/three-addons/postprocessing/EffectComposer.js';
@@ -11,7 +20,6 @@ import { RenderPass } from '/vendor/three-addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '/vendor/three-addons/postprocessing/UnrealBloomPass.js';
 import { GTAOPass } from '/vendor/three-addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from '/vendor/three-addons/postprocessing/ShaderPass.js';
-import { OutputPass } from '/vendor/three-addons/postprocessing/OutputPass.js';
 import {
   STEP, extendPath as extendPathState, makePathState,
   seededRand, mod, romanize, plateS, nextPlateIndex,
@@ -20,9 +28,8 @@ import {
 
 // ───────────────────────────────────────── constants ──
 const SEG_LEN = 16;          // metres of path per generated segment
-const PATH_W = 5.6;          // walkable width
-const AHEAD = 170;           // metres of path kept built ahead of the walker
-const BEHIND = 40;           // metres kept behind
+const PATH_W = 5.6;          // deck width including the beds
+const FIREFLY_RANGE = 170;
 const EYE = 1.7;
 const WALK_SPEED = 7.5;
 const MAX_LAT = PATH_W / 2 - 0.6;
@@ -50,7 +57,7 @@ const pathState = makePathState();
 function extendPath(toS) {
   extendPathState(pathState, toS);
 }
-extendPath(AHEAD + SEG_LEN * 2);
+extendPath(STREAM_RADIUS + SEG_LEN * 2);
 
 const _p0 = new THREE.Vector3(), _p1 = new THREE.Vector3();
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
@@ -72,35 +79,28 @@ function pathFrame(s, pos, tan, side) {
   side.set(-tan.z, 0, tan.x).normalize(); // right of travel, kept level
 }
 
-// A full basis keeps paving upright even when the path points almost -Z.
-// A shortest-arc quaternion from +Z can roll the stone on sloping bends.
-const pathBasis = new THREE.Matrix4();
-const pathUp = new THREE.Vector3(), pathBack = new THREE.Vector3();
-function alignToPath(rotation, tangent, side) {
-  pathBack.copy(tangent).negate();
-  pathUp.crossVectors(pathBack, side).normalize();
-  return rotation.setFromRotationMatrix(pathBasis.makeBasis(side, pathUp, pathBack));
-}
-
 // ───────────────────────────────────────── renderer & scene ──
 // ?quality=low keeps the pre-0.4 pipeline: no bloom, no shadows, no mist
 const query = new URLSearchParams(location.search);
-const LOW_FX = query.get('quality') === 'low';
+const reducedEffects = query.get('quality') === 'low';
 // Screenshot tooling can skip time-based camera transitions on CI, where
 // headless Chrome deliberately throttles animation frames.
 const CAPTURE_MODE = query.get('capture');
 
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: LOW_FX });
+// Keep destination alpha for the horizon even if we discover after context
+// creation that the scene must render directly to the canvas.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: reducedEffects, alpha: true });
 const gl = renderer.getContext();
-// The composer holds several half-float surfaces. Budget the physical
-// pixel count so a high-DPI display cannot multiply every pass by four.
+const LOW_FX = reducedEffects || !supportsHDR(renderer);
+// Budget the physical scene separately from the softer lighting buffers.
 function pixelRatio() {
-  const pixels = LOW_FX ? 2560 * 1440 : 3840 * 2160;
-  return Math.min(devicePixelRatio, 2, Math.sqrt(pixels / (innerWidth * innerHeight)));
+  const pixels = LOW_FX ? 2560 * 1440 : 5120 * 2880;
+  const maxSize = Math.min(renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  return Math.min(devicePixelRatio, 2, Math.sqrt(pixels / (innerWidth * innerHeight)),
+    maxSize / Math.max(innerWidth, innerHeight));
 }
-renderer.setPixelRatio(pixelRatio());
-renderer.setSize(innerWidth, innerHeight);
+renderer.setDrawingBufferSize(innerWidth, innerHeight, pixelRatio());
 // Keep photographs and the sky in their original sRGB colours.
 renderer.toneMapping = THREE.LinearToneMapping;
 renderer.toneMappingExposure = 1;
@@ -118,19 +118,40 @@ function viewAngle() {
 }
 const camera = new THREE.PerspectiveCamera(viewAngle(), innerWidth / innerHeight, 0.1, 2500);
 
-// post: bloom so the flames, moon and wisp genuinely glow (tone mapping
-// moves into the OutputPass; the multisampled HDR target keeps the AA)
+// AO and bloom both composite by normalized UV. Above 1440p, keep their
+// intermediate buffers bounded while the main color and depth stay native.
+function lightingPass(pass) {
+  const resize = pass.setSize.bind(pass);
+  pass.setSize = (w, h) => {
+    const scale = Math.min(1, Math.sqrt(2560 * 1440 / (w * h)));
+    resize(Math.round(w * scale), Math.round(h * scale));
+  };
+  return pass;
+}
+
+const wind = createWind();
+const footlights = createFootlights();
 let composer = null;
 if (!LOW_FX) {
+  // Some devices can draw into half-float textures only without multisampling.
+  const samples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
   const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
-    type: THREE.HalfFloatType, samples: 2,
+    type: THREE.HalfFloatType, samples: samples?.some(n => n >= 2) ? 2 : 0,
   });
   composer = new EffectComposer(renderer, rt);
+  // GTAO and the final screen pass swap twice per frame. Only the scene
+  // target ever draws geometry, so the composite needs neither depth nor MSAA.
+  composer.writeBuffer.depthBuffer = false;
+  composer.writeBuffer.samples = 0;
   composer.setPixelRatio(pixelRatio());
-  composer.addPass(new RenderPass(scene, camera));
+  const colour = new RenderPass(scene, camera);
+  colour.clearAlpha = 0; // uncovered sky before the dome blends in
+  composer.addPass(colour);
   // ground-truth ambient occlusion: corners, seams and contact points
   // darken the way night stone should (before bloom, so glows stay clean)
-  const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  const gtao = lightingPass(new GTAOPass(scene, camera, innerWidth, innerHeight));
+  wind.apply(gtao.normalMaterial);
+  fadeScenery(gtao.normalMaterial);
   gtao.updateGtaoMaterial({ radius: 0.45, thickness: 0.8, scale: 1.0 });
   gtao.blendIntensity = 0.65;
   // the stock pass keeps only points and lines out of its depth/normal
@@ -155,8 +176,9 @@ if (!LOW_FX) {
   };
   composer.addPass(gtao);
   // Only emitters should bloom. The photographs peak at 1 in linear space.
-  composer.addPass(new UnrealBloomPass(
-    new THREE.Vector2(innerWidth, innerHeight), 0.15, 0.36, 1.24));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .125, .28, 1.12);
+  bloom.highPassUniforms.smoothWidth.value = .48;
+  composer.addPass(lightingPass(bloom));
   // A restrained vignette. Keep dark stone clean: linear HDR grain was
   // amplified by the output transform and obscured the surface detail.
   const gradePass = new ShaderPass({
@@ -180,14 +202,17 @@ if (!LOW_FX) {
         float vig = 1.0 - uVignette * dot(q, q) * 2.1;
         c.rgb *= vig;
         gl_FragColor = c;
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   composer.addPass(gradePass);
-  composer.addPass(new OutputPass());
 }
 
-scene.add(new THREE.HemisphereLight(0x8baaff, 0xa7788b, 1.18));
-const moonLight = new THREE.DirectionalLight(0xb3d8ff, 2.05);
+scene.add(new THREE.HemisphereLight(0x87a8ff, 0xbd8ca2, 1.27));
+const shadowRight = new THREE.Vector3().crossVectors(camera.up, MOON_DIR).normalize();
+const shadowUp = new THREE.Vector3().crossVectors(MOON_DIR, shadowRight);
+const moonLight = new THREE.DirectionalLight(0xb3d8ff, 2.48);
 moonLight.position.copy(MOON_DIR);
 scene.add(moonLight, moonLight.target);
 if (!LOW_FX) {
@@ -198,13 +223,15 @@ if (!LOW_FX) {
   sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45;
   sc.near = 1; sc.far = 260;
   moonLight.shadow.bias = -0.0004;
-  moonLight.shadow.normalBias = 0.08;
+  moonLight.shadow.normalBias = .052;
+  moonLight.shadow.radius = 2.5;
+  moonLight.shadow.intensity = .86;
 }
 
 // Warm fill catches the edges of the curbs and lights the islands
 // from the sunset side of the sky.
-const rimLight = new THREE.DirectionalLight(0xffcab1, .82);
-rimLight.position.set(-.58, .3, .68);
+const rimLight = new THREE.DirectionalLight(0xffb189, 1.04);
+rimLight.position.set(-.58, .19, .68);
 scene.add(rimLight);
 
 // A soft bounce from the walkway, without drawing another six shadow maps.
@@ -321,6 +348,8 @@ const rockColor = surface('/assets/rock-color.jpg', { srgb: true });
 const limestoneColor = surface('/assets/limestone-color.png', { srgb: true });
 const limestoneRough = surface('/assets/limestone-roughness.png');
 const rockNormal = surface('/assets/rock-normal.jpg');
+const foundry = surface('/assets/foundry.webp');
+const finishMaps = { foundry, limestoneColor, limestoneRough, rockNormal, mossMap, mossNormal };
 const rockAO = surface('/assets/rock-ao.jpg');
 const barkColor = surface('/assets/bark-color.jpg', { srgb: true });
 const barkNormal = surface('/assets/bark-normal.jpg');
@@ -359,10 +388,22 @@ const stoneDarkMat = new THREE.MeshStandardMaterial({
   map: rockColor, normalMap: rockNormal, aoMap: rockAO,
   color: 0x7d8298, roughness: 1,
 });
-const skirtMat = new THREE.MeshStandardMaterial({
-  map: limestoneColor, normalMap: rockNormal, roughnessMap: limestoneRough,
-  color: 0x92908c, roughness: 1, side: THREE.DoubleSide,
+const bedMat = new THREE.MeshStandardMaterial({
+  vertexColors: true, map: mossMap, normalMap: mossNormal, roughness: .97,
 });
+bedMat.normalScale.setScalar(.69);
+footlights.apply(bedMat);
+const causewayMaterials = {
+  ivy: new THREE.MeshStandardMaterial({
+    color: 0x749043, vertexColors: true, side: THREE.DoubleSide, roughness: .99,
+  }),
+};
+for (const [part, name] of [['stone','Carved limestone'], ['rock','Basalt']]) {
+  const mat = new THREE.MeshStandardMaterial({ name, vertexColors: true, roughness: .94 });
+  finishProp(mat, finishMaps);
+  if (part === 'stone') footlights.apply(mat);
+  causewayMaterials[part] = mat;
+}
 const barkMat = new THREE.MeshStandardMaterial({
   map: barkColor, normalMap: barkNormal, roughness: 1,
 });
@@ -371,9 +412,8 @@ const goldMat = new THREE.MeshStandardMaterial({
   color: 0xe1bb70, metalness: .66, roughness: .64,
   emissive: 0x251908, envMapIntensity: .68,
 });
-const frameMat = goldMat.clone();
-frameMat.vertexColors = true;
 const flameMat = new THREE.MeshBasicMaterial({ color: hotColor(COL.flame, 2.2) });
+fadeScenery(flameMat);
 
 // standing stones darken toward the ground they meet — baked into the
 // vertices, since the screen-space AO can't reach around silhouettes
@@ -402,6 +442,7 @@ function scaleUV(geo, sx, sy) {
 }
 
 const glowTex = makeGlowTexture('#ffc46b');
+const placeLanterns = createLanterns({ pathFrame, length: SEG_LEN, glowTex });
 const curbGeo = bakeVerticalAO(new THREE.BoxGeometry(0.55, 0.3, 1.15), -0.15, 0.12, 0.5);
 const gatePillarGeo = scaleUV(bakeVerticalAO(new THREE.BoxGeometry(0.9, 3.6, 0.9), -1.8, -0.2, 0.55), 1, 2.6);
 const gateCapGeo = new THREE.BoxGeometry(1.2, 0.28, 1.2);
@@ -429,69 +470,56 @@ for (let v = 0; v < 4; v++) {
   g.computeVertexNormals();
   rockGeos.push(g);
 }
-// roots trailing beneath the islands, point-down
-const rootGeo = new THREE.ConeGeometry(0.1, 1, 5);
-rootGeo.rotateX(Math.PI);
-rootGeo.translate(0, -0.5, 0); // origin where the root meets the rock
-
-// a tuft of grass: two crossed cards, painted blades, origin at the base.
-// Each blade a tapered filled sliver — reads as grass, not a smudge.
-const grassTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const blade = (x0, lean, top, w, base, tip) => {
-    const cx = x0 + lean * 0.3, cy = 84;   // control point of the arc
-    const tx = x0 + lean, ty = top;
-    const grad = g.createLinearGradient(x0, 128, tx, ty);
-    grad.addColorStop(0, base); grad.addColorStop(1, tip);
-    g.fillStyle = grad;
-    g.beginPath();
-    g.moveTo(x0 - w, 128);
-    g.quadraticCurveTo(cx - w * 0.5, cy, tx, ty);       // up the leaning edge
-    g.quadraticCurveTo(cx + w * 0.5, cy, x0 + w, 128);  // down the other
-    g.closePath();
-    g.fill();
-  };
-  for (let i = 0; i < 60; i++) {
-    const x = 10 + Math.random() * 108;
-    const lean = (Math.random() - 0.5) * 52;
-    const top = 8 + Math.random() * 54;
-    const s = 30 + Math.floor(Math.random() * 44);       // deep, in-shadow blades first
-    blade(x, lean, top, 1.4 + Math.random() * 1.6,
-      `rgb(${Math.floor(s * 0.72)},${s + 10},${Math.floor(s * 0.46)})`,
-      `rgb(${Math.floor(s * 0.9)},${s + 26},${Math.floor(s * 0.58)})`);
+// Split, tapering roots fixed to the moving rock at the first control point.
+const rootGeo = (() => {
+  const roots = makeMerger();
+  const identity = new THREE.Matrix4();
+  for (const points of [
+    [[0,.09,0], [.056,-.22,.05], [-.031,-.51,.018], [-.028,-.69,-.03], [.07,-1,.08]],
+    [[.04,-.16,.045], [.16,-.28,.083], [.22,-.56,.12], [.19,-.77,.12]],
+    [[-.007,-.45,.015], [-.18,-.61,.09], [-.23,-.82,.04]],
+  ]) {
+    const path = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+    const tube = taperedTube(path, 12, points.length === 5 ? .062 : .026, .035);
+    roots.add(tube, identity, 1, 1, 1);
+    tube.dispose();
   }
-  for (let i = 0; i < 34; i++) {
-    const x = 14 + Math.random() * 100;
-    const lean = (Math.random() - 0.5) * 44;
-    const top = 6 + Math.random() * 40;
-    const s = 58 + Math.floor(Math.random() * 46);       // sunward tips catch light
-    blade(x, lean, top, 1.0 + Math.random() * 1.3,
-      `rgb(${Math.floor(s * 0.7)},${s + 8},${Math.floor(s * 0.44)})`,
-      `rgb(${Math.floor(s * 0.95)},${Math.min(255, s + 40)},${Math.floor(s * 0.6)})`);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  const geometry = roots.build();
+  bindStem(geometry, -.9, -.092, -.08);
+  return geometry;
 })();
+
+// Island tufts stay visible from above, with individual tips against the sky.
 const grassMat = new THREE.MeshStandardMaterial({
-  map: grassTex, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 1,
+  vertexColors: true, side: THREE.DoubleSide, roughness: 1,
 });
 const grassTuftGeo = (() => {
-  const pos = [], uv = [], idx = [];
-  for (const rot of [0, Math.PI / 2]) {
-    const c = Math.cos(rot) * 0.26, s = Math.sin(rot) * 0.26;
+  const pos = [], colors = [], idx = [];
+  const rand = seededRand(881);
+  for (let i = 0; i < 83; i++) {
+    const a = i * 2.4, x = Math.cos(a), z = Math.sin(a);
+    const h = .16 + rand() * .33, w = .006 + rand() * .011;
+    const radius = rand() * .18, lean = rand() * .23;
+    const light = .73 + rand() * .61;
     const base = pos.length / 3;
-    pos.push(-c, 0, -s, c, 0, s, c, 0.34, s, -c, 0.34, -s);
-    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
-    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    for (let j = 0; j <= 3; j++) {
+      const t = j / 3, r = radius + lean * t * t;
+      const y = h * t - .64 * lean * t**3;
+      for (const s of j === 3 ? [0] : [-1, 1]) {
+        pos.push(x*r - s*z*w, y, z*r + s*x*w);
+        colors.push(.013 + t*.117*light, .026 + t*.22*light, .012 + t*.052*light);
+      }
+      const k = base + j * 2;
+      if (j) idx.push(k-2, k-1, k);
+      if (j && j < 3) idx.push(k, k-1, k+1);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  bindStem(g, .39, .31);
   return g;
 })();
 
@@ -555,8 +583,7 @@ const runeTexes = RUNES.map((r) => {
   return t;
 });
 
-// placeholder shown in a frame while its photograph is conjured
-const placeholderTex = (() => {
+function photoCard(message) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 384;
   const g = c.getContext('2d');
@@ -570,53 +597,51 @@ const placeholderTex = (() => {
   g.fillStyle = 'rgba(224,182,74,0.35)';
   g.fillText('✦', 256, 220);
   g.font = 'italic 26px Georgia, serif';
-  g.fillStyle = 'rgba(233,223,198,0.4)';
-  g.fillText('conjuring…', 256, 300);
+  g.fillStyle = '#eadcc0';
+  g.fillText(message, 256, 300);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
-})();
+}
+const placeholderTex = photoCard('conjuring…');
+const unavailableTex = photoCard('Photo unavailable');
 
 // ───────────────────────────────────────── height fog ──
 // The night thickens below the walker: distant stretches of path and
 // low islands sink into the mist sea instead of fading evenly. Patched
 // into each world material's fog math; ?quality=low keeps plain fog.
-function wgShaderTag(mat, tag) {
-  mat.userData.wgTags = (mat.userData.wgTags || '') + '|' + tag;
-  mat.customProgramCacheKey = function () { return this.userData.wgTags; };
-}
 wgShaderTag(floorMat, 'antitile');
 function heightFogify(mat) {
+  fadeScenery(mat, LOW_FX);
   if (LOW_FX) return;
   const prev = mat.onBeforeCompile;
   wgShaderTag(mat, 'heightfog');
   mat.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying float wgFogY;')
-      .replace('#include <fog_vertex>', `#include <fog_vertex>
-        vec4 wgFogP = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          wgFogP = instanceMatrix * wgFogP;
-        #endif
-        wgFogY = (modelMatrix * wgFogP).y;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nvarying float wgFogY;')
       .replace('#include <fog_fragment>', `#ifdef USE_FOG
-        // ~1.0 at the walker's own height, swelling below, thinning above
-        float wgSink = mix(2.0, 0.48, smoothstep(-14.0, 7.0, wgFogY - cameraPosition.y));
-        // Leave the near islands in clear air. The lower crags reach the mist first.
-        float wgDepth = max(vFogDepth - 29.0, 0.0) * fogDensity;
-        float wgFogFactor = 1.0 - exp(-wgDepth * wgDepth * wgSink);
-        // Objects below the path sink into the blue cloud shadows.
-        vec3 wgHaze = mix(vec3(.085, .083, .23), fogColor * vec3(.8, .82, .95),
-          smoothstep(-15., -1., wgFogY - cameraPosition.y));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, wgHaze, wgFogFactor);
+        // Radial optical distance keeps the haze fixed when panning.
+        // A dense blue layer lies under the path. Clear air higher up
+        // keeps the cupolas and warm windows legible on distant islands.
+        float range = max(.01, wgRange);
+        float air = smoothstep(-14., 6., wgEye.y);
+        float tau = max(range - 30., 0.) * fogDensity;
+        float veil = 1. - exp(-tau*tau*mix(1.49,.32,air));
+        float horizon = 1. - smoothstep(.015,.23,abs(wgEye.y)/range);
+        vec3 haze = mix(vec3(.071,.083,.211), vec3(.076,.118,.332),air)
+                  + vec3(.145,.084,.056)*horizon;
+        // A subpixel bevel can interpolate outside its triangle under MSAA.
+        // Bound its radiance before it can flood the bloom mip chain.
+        gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb,0.,4.), haze, veil);
       #endif`);
   };
 }
-for (const m of [floorMat, skirtMat, stoneMat, stoneDarkMat, stoneVertMat,
-  stoneDarkVertMat, barkMat, goldMat, frameMat, grassMat]) heightFogify(m);
+for (const m of [floorMat, bedMat, ...Object.values(causewayMaterials), stoneMat, stoneDarkMat, stoneVertMat,
+  stoneDarkVertMat, barkMat, goldMat, grassMat]) heightFogify(m);
+const frames = createFrames({
+  foundry, walnut: surface('/assets/walnut.webp'), fog: heightFogify,
+  anisotropy: Math.min(16, renderer.capabilities.getMaxAnisotropy()),
+});
 
 // ──────────────────────────────── the drifting rocks (Poly Haven CC0) ──
 // Scanned boulders provide the Blender island load-failure fallback.
@@ -647,8 +672,8 @@ function mossify(mat) {
         float wgUp = smoothstep(0.4, 0.85, normalize(wgWNor).y);
         float wgN = wgNoise(wgWPos.xz * 0.9);
         diffuseColor.rgb = mix(diffuseColor.rgb,
-          vec3(0.16, 0.22, 0.09) * (0.7 + 0.6 * wgN),
-          wgUp * smoothstep(0.3, 0.7, wgN) * 0.85);`);
+          diffuseColor.rgb * vec3(.78, 1.67, .66) * (.75 + .82 * wgN),
+          wgUp * smoothstep(.22, .7, wgN));`);
   };
 }
 function loadIsleRocks() {
@@ -684,20 +709,29 @@ async function loadGalleryIslands() {
     gltf.scene.updateMatrixWorld(true);
     const variants = new Map(), materials = new Set();
     gltf.scene.traverse(o => {
-      const match = o.isMesh && /^island-(\d+)-(near|far)$/.exec(o.name);
+      const match = o.isMesh && /^island-(\d+)-(near|far|growth)$/.exec(o.name);
       if (!match) return;
       const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
       geometry.computeBoundingBox();
+      const variant = variants.get(+match[1]) || {};
+      const growth = match[2] === 'growth';
       if (!materials.has(o.material)) {
         materials.add(o.material);
-        o.material.map = mossMap;
-        o.material.normalMap = mossNormal;
-        mossify(o.material);
+        if (growth) finishProp(o.material, finishMaps);
+        else {
+          o.material.map = mossMap;
+          o.material.normalMap = mossNormal;
+          mossify(o.material);
+        }
         heightFogify(o.material);
       }
-      const variant = variants.get(+match[1]) || {};
-      variant[match[2]] = geometry;
-      variant.material = o.material;
+      if (growth) {
+        variant.growth = new THREE.Mesh(geometry, o.material);
+        wind.attach(variant.growth);
+      } else {
+        variant[match[2]] = geometry;
+        variant.material = o.material;
+      }
       variants.set(+match[1], variant);
       o.geometry.dispose();
     });
@@ -1067,6 +1101,11 @@ function makeMountainPine(rand, disposables) {
     disposables.push(cg);
     g.add(new THREE.Mesh(cg, needleMat));
   }
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    bindStem(o.geometry, 1, .06, .06);
+    wind.attach(o);
+  });
   return g;
 }
 
@@ -1095,13 +1134,10 @@ async function loadGalleryProps() {
         for (const mat of [o.material].flat()) {
           // A kit may share one material across several meshes. Patch its shader once.
           if (foggedMaterials.has(mat)) continue;
-          if (mat.name === 'Honey opal') {
-            mat.emissiveIntensity = 1.3;
-            mat.color.setHex(0x824013);
-          }
-          if (mat.metalness > 0) {
-            mat.roughness = Math.max(mat.roughness, .65);
-            mat.metalness = Math.min(mat.metalness, .58);
+          finishProp(mat, finishMaps);
+          if (['Weathered warm limestone', 'Meadow', 'Bellflowers', 'Sun brass',
+            'Blue limestone', 'Recessed slate', 'Carved limestone'].includes(mat.name)) {
+            footlights.apply(mat);
           }
           for (const map of [mat.map, mat.normalMap, mat.roughnessMap]) {
             if (map) map.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
@@ -1109,6 +1145,7 @@ async function loadGalleryProps() {
           heightFogify(mat);
           foggedMaterials.add(mat);
         }
+        wind.attach(o);
       });
       return model;
     } catch (error) {
@@ -1125,8 +1162,8 @@ async function loadGalleryProps() {
     load('gallery-paving'), load('gallery-pines'), load('gallery-frame-corner'),
     load('sky-garden'), load('sky-landmarks'),
   ]);
-  placeLandmarks = skyLandmarks(landmarkKit, { pathFrame, length: SEG_LEN, limestoneColor });
-  garden = skyGarden(gardenKit, { pathFrame, width: PATH_W, length: SEG_LEN, mossMap, mossNormal, limestoneColor, glowTex });
+  placeLandmarks = skyLandmarks(landmarkKit, { pathFrame, length: SEG_LEN, fog: heightFogify });
+  garden = skyGarden(gardenKit, { pathFrame, width: PATH_W, length: SEG_LEN, fog: heightFogify });
   if (frameCornerProto) {
     frameCornerProto.updateMatrixWorld(true);
     const part = frameCornerProto.getObjectByProperty('isMesh', true);
@@ -1176,7 +1213,10 @@ async function loadGalleryProps() {
       mesh.name = o.name;
       mesh.castShadow = mesh.receiveShadow = true;
       if (match[2] === 'roots') proto.roots = mesh;
-      else proto[match[2]].add(mesh);
+      else {
+        bindStem(geometry, 3, .054, .16);
+        proto[match[2]].add(mesh);
+      }
       o.geometry.dispose();
     });
     for (const [, proto] of [...variants].sort(([a], [b]) => a - b)) {
@@ -1201,18 +1241,8 @@ const photoMeshes = [];       // raycast targets: [{ mesh, seg }]
 const _mossTint = new THREE.Color(0x4a6033);
 const _pos = new THREE.Vector3(), _tan = new THREE.Vector3(), _side = new THREE.Vector3();
 
-// settle a dressing piece onto an island: cast straight down and stand
-// it where the rock actually is, instead of guessing from the bounds
-const _dropRay = new THREE.Raycaster();
-const _dropOrigin = new THREE.Vector3();
-const _DOWN = new THREE.Vector3(0, -1, 0);
-function dropOnto(rock, wx, wz, fromY) {
-  _dropOrigin.set(wx, fromY, wz);
-  _dropRay.set(_dropOrigin, _DOWN);
-  const hit = _dropRay.intersectObject(rock.isLOD ? rock.levels[0].object : rock, false)[0];
-  return hit ? hit.point.y : null;
-}
 const _m = new THREE.Matrix4();
+const meadowView = new THREE.Frustum();
 
 function makeIslandPine(rand, disposables) {
   if (!pineProtos.length) {
@@ -1227,7 +1257,10 @@ function makeIslandPine(rand, disposables) {
   const tree = new THREE.Group();
   const lod = new THREE.LOD();
   lod.addLevel(proto.near.clone(true), 0);
-  lod.addLevel(proto.far.clone(true), LOW_FX ? 30 : 55, .15);
+  lod.addLevel(proto.far.clone(true), LOW_FX ? 30 : 55);
+  blendLevels(lod);
+  // Object3D.clone does not copy custom shadow materials.
+  lod.traverse(wind.attach);
   // Root fitting changes only this small mesh; trunks and needles remain shared.
   const roots = new THREE.Mesh(proto.roots.geometry.clone(), proto.roots.material);
   roots.name = 'fitted-pine-roots';
@@ -1237,42 +1270,21 @@ function makeIslandPine(rand, disposables) {
   return tree;
 }
 
-function fitPineRoots(tree, rock, fromY) {
-  const roots = tree.getObjectByName('fitted-pine-roots');
-  if (!roots) return;
-  tree.updateMatrixWorld(true);
-  const vertices = roots.geometry.attributes.position;
-  const point = new THREE.Vector3();
-  const inverse = new THREE.Matrix4().copy(tree.matrixWorld).invert();
-  for (let i = 0; i < vertices.count; i++) {
-    point.fromBufferAttribute(vertices, i);
-    const originalY = point.y;
-    const weight = THREE.MathUtils.smoothstep(Math.hypot(point.x, point.z), .08, .35);
-    point.applyMatrix4(tree.matrixWorld);
-    const surface = dropOnto(rock, point.x, point.z, fromY);
-    if (surface !== null) {
-      point.y = surface;
-      point.applyMatrix4(inverse);
-      vertices.setY(i, originalY + point.y * weight);
-    } else {
-      // Roots at a broken edge curl down instead of projecting straight into space.
-      vertices.setY(i, originalY - .20 * weight);
-    }
-  }
-  vertices.needsUpdate = true;
-  roots.geometry.computeVertexNormals();
-  roots.geometry.computeBoundingSphere();
-}
-
 function buildSegment(idx) {
   const rand = seededRand(idx * 7919);
   const s0 = idx * SEG_LEN;
   const group = new THREE.Group();
-  const seg = { group, disposables: [], plate: null, bobbers: [], lamps: [], idx };
+  const seg = { group: new THREE.Group(), road: group, disposables: [], plate: null, bobbers: [], lamps: [], idx };
+
+  seg.group.add(group);
+  seg.border = borderLayout(idx,SEG_LEN,PATH_W);
+  if (!garden) for (const bay of seg.border.bays) bay.lamp = false;
+  const gateWing = waygateWing(idx, photos.length, wings);
 
   // — flagstone floor ribbon, vertex-tinted —
   {
     const rows = Math.round(SEG_LEN / 2) + 1;
+    const half = seg.border.walk + .04;
     const TILE = 2.6; // metres per paving-texture tile
     const posArr = [], colArr = [], uvArr = [], idxArr = [];
     const c = new THREE.Color();
@@ -1280,9 +1292,9 @@ function buildSegment(idx) {
       const s = s0 + r * 2;
       pathFrame(s, _pos, _tan, _side);
       for (let k = 0; k <= 3; k++) {
-        const lat = -PATH_W / 2 + (PATH_W * k) / 3;
+        const lat = -half + (2*half*k)/3;
         // a gentle crown so the deck sheds moonlight like a real road
-        const crown = 0.05 * (1 - (lat / (PATH_W / 2)) ** 2);
+        const crown = 0.05 * (1 - (lat / half) ** 2);
         posArr.push(
           _pos.x + _side.x * lat,
           _pos.y + crown + (rand() - 0.5) * 0.05,
@@ -1294,7 +1306,7 @@ function buildSegment(idx) {
         const drift = 1 + 0.11 * Math.sin(s * 0.13) + 0.09 * Math.sin(s * 0.047 + lat * 0.9);
         c.setHex(0xb8bdd4).multiplyScalar((0.86 + rand() * 0.28) * drift);
         const mossK = Math.max(0, Math.sin(s * 0.09 + idx * 2.1)) *
-          (Math.abs(lat) / (PATH_W / 2)) ** 2 * 0.35;
+          (Math.abs(lat) / half) ** 2 * 0.35;
         c.lerp(_mossTint, mossK);
         colArr.push(c.r, c.g, c.b);
         uvArr.push(lat / TILE, s / TILE);
@@ -1316,126 +1328,27 @@ function buildSegment(idx) {
     group.add(m);
     seg.disposables.push(g);
 
-    // the causeway's stone hull: ragged sides and a keel beneath the
-    // deck, so the path reads as a floating bridge and not a ribbon
-    const HULL = [
-      [-PATH_W / 2 - 0.24, 0.12],
-      [-PATH_W / 2 - 0.34, 0.55],
-      [-PATH_W / 2 + 0.95, 1.3],
-      [0, 1.75],
-      [PATH_W / 2 - 0.95, 1.3],
-      [PATH_W / 2 + 0.34, 0.55],
-      [PATH_W / 2 + 0.24, 0.12],
-    ];
-    const hp = [], huv = [], hidx = [];
-    for (let r = 0; r < rows; r++) {
-      const s = s0 + r * 2;
-      pathFrame(s, _pos, _tan, _side);
-      for (let k = 0; k < HULL.length; k++) {
-        const lat = HULL[k][0] * (1 + 0.05 * (rand() - 0.5));
-        const drop = HULL[k][1] * (1 + 0.24 * (rand() - 0.5)) + 0.02;
-        hp.push(_pos.x + _side.x * lat, _pos.y - drop, _pos.z + _side.z * lat);
-        huv.push(s / 3.2, (k / (HULL.length - 1)) * 2.4);
-      }
-    }
-    const HL = HULL.length;
-    for (let r = 0; r < rows - 1; r++)
-      for (let k = 0; k < HL - 1; k++) {
-        const a = r * HL + k;
-        hidx.push(a, a + HL, a + 1, a + 1, a + HL, a + HL + 1);
-      }
-    const hg = new THREE.BufferGeometry();
-    hg.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
-    hg.setAttribute('uv', new THREE.Float32BufferAttribute(huv, 2));
-    hg.setIndex(hidx);
-    hg.computeVertexNormals();
-    const hull = new THREE.Mesh(hg, skirtMat);
-    hull.receiveShadow = true;
-    group.add(hull);
-    seg.disposables.push(hg);
+    // Preserve the random sequence for the existing curbs, lamps and islands
+    // after replacing the old seven-point hull (two draws per point).
+    for (let i = 0; i < rows*7*2; i++) rand();
   }
 
-  // — weathered curb stones along both edges (instanced) —
-  {
-    const per = Math.floor(SEG_LEN / 1.6);
-    const variants = curbProtos.length ? curbProtos : [{ geometry: curbGeo, material: stoneDarkVertMat }];
-    const batches = variants.map(({ geometry, material }) => {
-      const mesh = new THREE.InstancedMesh(geometry, material, per * 2);
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.count = 0;
-      return mesh;
-    });
-    const q = new THREE.Quaternion(), qt = new THREE.Quaternion(), sc = new THREE.Vector3();
-    const eul = new THREE.Euler(), tint = new THREE.Color();
-    for (let sideSign = -1; sideSign <= 1; sideSign += 2) {
-      for (let j = 0; j < per; j++) {
-        if (rand() < 0.06) continue; // occasional lost edge stone
-        const s = s0 + j * 1.6 + 0.78 + rand() * 0.04;
-        pathFrame(s, _pos, _tan, _side);
-        const lat = sideSign * (PATH_W / 2 + 0.08 + rand() * 0.16);
-        // sunk into the deck, not floated above it
-        _p0.set(_pos.x + _side.x * lat, _pos.y + 0.04 + rand() * 0.07, _pos.z + _side.z * lat);
-        alignToPath(q, _tan, _side);
-        // settled, not placed: every stone leans a little differently
-        eul.set((rand() - 0.5) * 0.035, (rand() - 0.5) * 0.04, (rand() - 0.5) * 0.04);
-        q.multiply(qt.setFromEuler(eul));
-        sc.set(.97 + rand() * .06, .95 + rand() * .10, .98 + rand() * .04);
-        _m.compose(_p0, q, sc);
-        const inst = batches[mod(idx + j + (sideSign > 0 ? 1 : 0), batches.length)];
-        inst.setMatrixAt(inst.count, _m);
-        inst.setColorAt(inst.count, tint.setScalar(0.85 + rand() * 0.3));
-        inst.count++;
-      }
-    }
-    for (const inst of batches) {
-      group.add(inst);
-      // Dispose instance buffers only; geometry/materials are shared across segments.
-      seg.disposables.push(inst);
-    }
+  seg.center = new THREE.Vector3();
+  pathPoint(s0 + SEG_LEN/2, seg.center);
+  // Keep the old curb random draws so existing lamp, island and tree
+  // placements remain stable. New edging has its own independent seed.
+  for (let i=0; i<20; i++) {
+    if (rand() >= .06) for (let j=0; j<10; j++) rand();
   }
-
-  // — fitted flagstone courses over a recessed mortar bed —
-  if (flagstoneProtos.length) {
-    const pavingRand = seededRand(idx * 104729 + 37);
-    const columns = 6, rows = SEG_LEN, cellWidth = PATH_W / columns;
-    const q = new THREE.Quaternion(), scale = new THREE.Vector3(), tint = new THREE.Color();
-    const batches = flagstoneProtos.map(({ geometry, material }) => {
-      const mesh = new THREE.InstancedMesh(geometry, material, columns * rows);
-      mesh.name = 'fitted-flagstones';
-      mesh.receiveShadow = true;
-      // Millimetre joints get contact from AO; do not redraw the whole deck
-      // into every point-light shadow cube for a barely perceptible benefit.
-      mesh.count = 0;
-      return mesh;
-    });
-    for (let row = 0; row < rows; row++) {
-      const s = s0 + row + .5;
-      pathFrame(s, _pos, _tan, _side);
-      alignToPath(q, _tan, _side);
-      for (let col = 0; col < columns; col++) {
-        // Offset cross-joints between courses without breaking the edges.
-        const shift = row % 2 ? .16 : -.16;
-        const left = -PATH_W/2 + col*cellWidth + (col ? shift : 0);
-        const right = -PATH_W/2 + (col+1)*cellWidth + (col < columns-1 ? shift : 0);
-        const lat = (left + right)/2;
-        const crown = .05 * (1 - (lat/(PATH_W/2))**2);
-        _p0.set(_pos.x + _side.x*lat, _pos.y + crown - .005, _pos.z + _side.z*lat);
-        // The centre lane is worn smoother and lighter, in broad patches.
-        const wear = 1 - Math.abs(lat)/(PATH_W/2);
-        scale.set((right-left-.025)/.9, 1, 1);
-        _m.compose(_p0, q, scale);
-        const inst = batches[(row+col+idx) % batches.length];
-        inst.setMatrixAt(inst.count, _m);
-        tint.setRGB(.80 + wear*.13, .79 + wear*.12, .75 + wear*.11);
-        tint.multiplyScalar(.91 + pavingRand()*.18);
-        inst.setColorAt(inst.count++, tint);
-      }
-    }
-    for (const inst of batches) {
-      group.add(inst);
-      seg.disposables.push(inst);
-    }
-  }
+  layPaving(seg, {
+    length: SEG_LEN, pathFrame, flags: flagstoneProtos,
+    curbs: curbProtos.length ? curbProtos : [{ geometry: curbGeo, material: stoneDarkVertMat }],
+  });
+  const bed = new THREE.Mesh(plantingBeds(idx,SEG_LEN,seg.border,pathFrame),bedMat);
+  bed.name = 'planting-beds';
+  bed.receiveShadow = true;
+  group.add(bed);
+  seg.disposables.push(bed.geometry);
 
   // — a glowing rune stamped into the flags, sometimes —
   if (rand() < 0.45) {
@@ -1447,6 +1360,7 @@ function buildSegment(idx) {
         blending: THREE.AdditiveBlending, depthWrite: false,
       })
     );
+    fadeScenery(m.material);
     const s = s0 + 4 + rand() * 8;
     pathFrame(s, _pos, _tan, _side);
     const lat = (rand() - 0.5) * 2.5;
@@ -1465,8 +1379,8 @@ function buildSegment(idx) {
     const photo = photos[photoIdx];
 
     pathFrame(sMid, _pos, _tan, _side);
-    const lat = sideSign * (PATH_W / 2 + 1.12);
-    const base = new THREE.Vector3(_pos.x + _side.x * lat, _pos.y - .07, _pos.z + _side.z * lat);
+    const lat = sideSign * (PATH_W / 2 + PLINTH_OFFSET);
+    const base = new THREE.Vector3(_pos.x + _side.x * lat, _pos.y - PLINTH_DROP, _pos.z + _side.z * lat);
 
     const stand = new THREE.Group();
     stand.position.copy(base);
@@ -1499,6 +1413,7 @@ function buildSegment(idx) {
     stand.add(frameGroup);
 
     const photoMat = new THREE.MeshBasicMaterial({ map: placeholderTex, toneMapped: false });
+    heightFogify(photoMat);
     const photoMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), photoMat);
     // the plate writes its own depth in the AO pre-pass; a flat plane
     // gathers no occlusion of its own, but without this the pass reads
@@ -1507,37 +1422,7 @@ function buildSegment(idx) {
     frameGroup.add(photoMesh);
     seg.disposables.push(photoMesh.geometry, photoMat);
 
-    const border = new THREE.Mesh(moldedFrameGeometry(1, 1), frameMat);
-    border.position.z = -0.02;
-    border.castShadow = true;
-    frameGroup.add(border);
-    seg.disposables.push(border.geometry);
-
-    let corners = null;
-    if (frameCornerProto) {
-      corners = new THREE.InstancedMesh(frameCornerProto.geometry, frameCornerProto.material, 4);
-      corners.name = 'frame-corners';
-      corners.castShadow = corners.receiveShadow = true;
-      frameGroup.add(corners);
-      seg.disposables.push(corners);
-    }
-
-    // a soft magical glow behind the plate (a plane, so it never
-    // slices through the photo the way a camera-facing sprite would)
-    const glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({
-        map: glowTex, color: 0xd7b46a, transparent: true,
-        // Keep the halo behind the frame subtle enough to read the plaque.
-        opacity: LOW_FX ? .17 : .07,
-        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-      })
-    );
-    glow.scale.setScalar(4.6);
-    glow.position.z = -0.35;
-    frameGroup.add(glow);
-    seg.disposables.push(glow.geometry, glow.material);
-
+    const resizeFrame = frames.surround(frameGroup, frameCornerProto, seg, !plinthProto);
     const applyAspect = (w, h) => {
       const maxW = 3.08, maxH = 2.26;
       const k = Math.min(maxW / w, maxH / h);
@@ -1545,44 +1430,36 @@ function buildSegment(idx) {
       // Leave the same reveal above the plaque for any aspect ratio.
       frameGroup.position.y = 1.59 + H / 2;
       photoMesh.scale.set(W, H, 1);
-      if (corners) {
-        const rotation = new THREE.Quaternion(), position = new THREE.Vector3();
-        const unit = new THREE.Vector3(1, 1, 1), axis = new THREE.Vector3(0, 0, 1);
-        [[1,1],[-1,1],[-1,-1],[1,-1]].forEach(([sx, sy], i) => {
-          position.set(sx*W/2, sy*H/2, -.02);
-          // Rotate the symmetric inlay; negative instance scales break culling.
-          rotation.setFromAxisAngle(axis, Math.atan2(sy, sx) - Math.PI/4);
-          corners.setMatrixAt(i, _m.compose(position, rotation, unit));
-        });
-        corners.instanceMatrix.needsUpdate = true;
-        corners.computeBoundingSphere();
-      }
-      const g = border.geometry;
-      border.geometry = moldedFrameGeometry(W, H);
-      seg.disposables[seg.disposables.indexOf(g)] = border.geometry;
-      g.dispose();
-      glow.scale.set(W + 1.6, H + 1.6, 1);
+      resizeFrame(W, H);
     };
     applyAspect(3, 2);
 
-    seg.plate = hangPhoto(photo.src, texture => {
+    function display(texture) {
       photoMat.map = texture;
-      if (photoMesh.userData.dims) return;
       const { width, height } = texture.userData;
-      applyAspect(width, height);
-      photoMesh.userData.dims = `${width} × ${height}`;
-      if (photoMesh === inspected) {
-        fitPhoto(photoMesh);
-        plateMeta.textContent = photoMesh.userData.dims + ' px';
+      const dims = width && `${width} × ${height}`;
+      if (photoMesh.userData.dims !== dims) {
+        applyAspect(width ?? 3, height ?? 2);
+        photoMesh.userData.dims = dims;
       }
-    });
-    seg.disposables.push(seg.plate);
+      if (photoMesh !== inspected) return;
+      // A pending preview can fail during either the flight or the stop.
+      if (texture === unavailableTex && tour.active) return tourDepart();
+      updatePlateMeta();
+      fitPhoto(photoMesh);
+    }
+    seg.preview = distance => {
+      if (!seg.plate && distance < 140) {
+        seg.plate = hangPhoto(photo.src, display, () => display(unavailableTex));
+      }
+      if (seg.plate && distance > 148) {
+        seg.plate.dispose();
+        seg.plate = null;
+        photoMat.map = placeholderTex;
+      }
+    };
 
-    // brass plaque with the photograph's name
-    const plaque = makePlaque(displayName(photo));
-    plaque.position.set(0, 1.34, .37);
-    stand.add(plaque);
-    seg.disposables.push(plaque.geometry, plaque.material, plaque.material.map);
+    stand.add(frames.plaque(displayName(photo), seg.disposables));
 
     photoMesh.userData.photo = photo;
     photoMesh.userData.plate = photoIdx;
@@ -1603,9 +1480,10 @@ function buildSegment(idx) {
     const sideSign = idx % 2 === 0 ? -1 : 1;
     const s = s0 + SEG_LEN * (.32 + rand() * .12);
     pathFrame(s, _pos, _tan, _side);
-    const lat = sideSign * (PATH_W / 2 - 0.15);
+    const lat = sideSign * seg.border.center;
+    seg.border.post = { sign: sideSign, s };
     const lantern = new THREE.Group();
-    lantern.position.set(_pos.x + _side.x * lat, _pos.y, _pos.z + _side.z * lat);
+    lantern.position.set(_pos.x + _side.x * lat, _pos.y + POST_SEAT, _pos.z + _side.z * lat);
     // swing the arm (+X in the model) out over the path
     const dx = _pos.x - lantern.position.x, dz = _pos.z - lantern.position.z;
     lantern.rotation.y = Math.atan2(-dz, dx);
@@ -1649,8 +1527,20 @@ function buildSegment(idx) {
     group.add(lantern);
   }
 
+  const vault = causeway({
+    idx, length: SEG_LEN, width: PATH_W, pathFrame, border: seg.border,
+    exhibit: photos.length > 0, gateway: !!gateWing,
+  });
+  for (const [part, geometry] of Object.entries(vault)) {
+    const mesh = new THREE.Mesh(geometry, causewayMaterials[part]);
+    mesh.name = 'causeway-' + part;
+    wind.attach(mesh);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    seg.disposables.push(geometry);
+  }
+
   // — a waygate where a wing begins; a plain stone arch elsewhere —
-  const gateWing = waygateWing(idx, photos.length, wings);
   if (gateWing) {
     const s = idx === 0 ? 0 : s0 + 1.4;
     pathFrame(s, _pos, _tan, _side);
@@ -1701,8 +1591,9 @@ function buildSegment(idx) {
     }
     // the wing's name, carved on both faces: the basis plane (+Z → -tan)
     // greets the approaching walker; the far face gets the half-turn
+    const label = frames.gate(wingDisplay(gateWing.name), seg.disposables);
     for (const face of [-1, 1]) {
-      const plate = new THREE.Mesh(gateNameGeo, gateNameMat(gateWing.name));
+      const plate = new THREE.Mesh(gateNameGeo, label);
       plate.position.set(
         _pos.x + _tan.x * 0.52 * face,
         _pos.y + 4.0,
@@ -1720,7 +1611,16 @@ function buildSegment(idx) {
     _tan.setY(0).normalize();
     if (archProto) {
       const model = archProto.clone(true);
-      if (garden) model.add(garden.arch());
+      if (garden) {
+        model.add(garden.arch());
+        // Match the three pendants in build-sky-garden.py.
+        for (const x of [-2.88, 0, 2.88]) {
+          seg.lamps.push({
+            x: _pos.x + x*_side.x, y: _pos.y + (x ? 2.64 : 4.26),
+            z: _pos.z + x*_side.z, i: x ? 10 : 17, phase: s + x,
+          });
+        }
+      }
       model.position.copy(_pos);
       _m.makeBasis(_side.clone(), new THREE.Vector3(0, 1, 0), _tan.clone().multiplyScalar(-1));
       model.quaternion.setFromRotationMatrix(_m);
@@ -1773,8 +1673,12 @@ function buildSegment(idx) {
             const mesh = new THREE.Mesh(geometry, proto.material);
             mesh.receiveShadow = true;
             mesh.castShadow = !LOW_FX && distance === 0;
-            rock.addLevel(mesh, distance, .15);
+            // Keep the ledge plants on the near mesh. Placement raycasts
+            // hit the parent stone only, even if the plants overhang it.
+            if (distance === 0 && proto.growth) mesh.add(proto.growth.clone());
+            rock.addLevel(mesh, distance);
           }
+          blendLevels(rock);
         } else rock = new THREE.Mesh(proto.geometry, proto.material);
         const k = (1.3 + rand() * 2.7) / proto.half;
         rock.scale.set(
@@ -1793,12 +1697,13 @@ function buildSegment(idx) {
       }
       rock.receiveShadow = true;
       rock.position.set(_pos.x + _side.x * lat, y, _pos.z + _side.z * lat);
-      group.add(rock);
+      seg.group.add(rock);
       // everything standing on (or hanging from) the island shares its
       // bob, or the dressing would drift apart from the ground
       const rockAmp = 0.35 + rand() * 0.5;
       seg.bobbers.push({ obj: rock, base: y, amp: rockAmp, phase });
       rock.updateMatrixWorld();
+      const surfaceAt = islandSurface(rock);
 
       // — a windswept mountain pine where the island can carry one —
       if (footR > 1.4 && rand() < 0.7) {
@@ -1808,11 +1713,11 @@ function buildSegment(idx) {
         tree.scale.multiplyScalar(.8 + rand() * .6);
         tree.rotation.y = treeRand() * Math.PI * 2;
         const ox = (rand() - 0.5) * footR * 0.5, oz = (rand() - 0.5) * footR * 0.5;
-        const ty = dropOnto(rock, rock.position.x + ox, rock.position.z + oz, rock.position.y + topY + 5);
+        const ty = surfaceAt(rock.position.x + ox, rock.position.z + oz, rock.position.y + topY + 5);
         if (ty !== null) {
           tree.position.set(rock.position.x + ox, ty - 0.06, rock.position.z + oz);
-          fitPineRoots(tree, rock, rock.position.y + topY + 5);
-          group.add(tree);
+          fitPineRoots(tree, surfaceAt, rock.position.y + topY + 5);
+          seg.group.add(tree);
           seg.bobbers.push({ obj: tree, base: tree.position.y, amp: rockAmp, phase });
         }
       }
@@ -1821,23 +1726,25 @@ function buildSegment(idx) {
       const tufts = footR > 0.9 ? 2 + Math.floor(rand() * 4) : 0;
       for (let ti = 0; ti < tufts; ti++) {
         const ox = (rand() - 0.5) * footR * 1.1, oz = (rand() - 0.5) * footR * 1.1;
-        const ty = dropOnto(rock, rock.position.x + ox, rock.position.z + oz, rock.position.y + topY + 5);
+        const ty = surfaceAt(rock.position.x + ox, rock.position.z + oz, rock.position.y + topY + 5);
         if (ty === null) continue;
         const isStone = rand() < 0.3;
         const bit = isStone
           ? new THREE.Mesh(rockGeos[Math.floor(rand() * rockGeos.length)], stoneDarkMat)
           : new THREE.Mesh(grassTuftGeo, grassMat);
+        if (!isStone) wind.attach(bit);
         bit.scale.setScalar(isStone ? 0.07 + rand() * 0.1 : 0.7 + rand() * 1.1);
         bit.rotation.y = rand() * Math.PI * 2;
         bit.position.set(rock.position.x + ox, ty - 0.03, rock.position.z + oz);
-        group.add(bit);
+        seg.group.add(bit);
         seg.bobbers.push({ obj: bit, base: bit.position.y, amp: rockAmp, phase });
       }
 
       // — roots trailing into the sky beneath —
       const roots = footR > 1.1 ? 1 + Math.floor(rand() * 3) : 0;
       for (let ri = 0; ri < roots; ri++) {
-        const root = new THREE.Mesh(rootGeo, stoneDarkMat);
+        const root = new THREE.Mesh(rootGeo, barkMat);
+        wind.attach(root);
         root.scale.set(0.5 + rand() * 0.8, 0.6 + rand() * 1.6, 0.5 + rand() * 0.8);
         root.rotation.set((rand() - 0.5) * 0.35, 0, (rand() - 0.5) * 0.35);
         root.position.set(
@@ -1846,140 +1753,28 @@ function buildSegment(idx) {
           rock.position.z + (rand() - 0.5) * footR * 0.6);
         if (rock.isLOD) {
           // Attach hanging roots to the actual tapered underside.
-          _dropOrigin.set(root.position.x, rock.position.y - 2, root.position.z);
-          _dropRay.set(_dropOrigin, new THREE.Vector3(0, 1, 0));
-          const underside = _dropRay.intersectObject(rock.levels[0].object, false)[0];
-          if (!underside) continue;
-          root.position.y = underside.point.y + .05;
+          const underside = surfaceAt(root.position.x, root.position.z, rock.position.y - 2, true);
+          if (underside === null) continue;
+          root.position.y = underside + .05;
         }
-        group.add(root);
+        seg.group.add(root);
         seg.bobbers.push({ obj: root, base: root.position.y, amp: rockAmp, phase });
       }
     }
   }
 
+  placeLanterns(seg);
   garden?.place(seg);
   placeLandmarks?.(seg);
-  scene.add(group);
+  scene.add(seg.group);
   segments.set(idx, seg);
-}
-
-// picture-frame molding swept around the plate: a stepped ogee profile
-// (u outward from the photo's edge, z proud of it), mitred at the
-// corners by construction since every ring is a concentric rectangle
-const FRAME_PROFILE = [
-  [0.000, -0.030],  // closed back against the plate
-  [0.132, -0.020],  // outer edge
-  [0.128, 0.058],   // outer bead
-  [0.108, 0.096],
-  [0.086, 0.080],   // trough of the ogee
-  [0.056, 0.088],   // crown
-  [0.030, 0.052],   // step down
-  [0.012, 0.062],   // inner bead
-  [-0.014, 0.034],  // lip overhanging the photo's edge, as a rabbet does
-];
-function moldedFrameGeometry(w, h) {
-  const P = FRAME_PROFILE;
-  const pos = [], uv = [], idx = [], colors = [];
-  const sides = [
-    (u) => [-(w / 2 + u), h / 2 + u, w / 2 + u, h / 2 + u],       // top
-    (u) => [w / 2 + u, h / 2 + u, w / 2 + u, -(h / 2 + u)],       // right
-    (u) => [w / 2 + u, -(h / 2 + u), -(w / 2 + u), -(h / 2 + u)], // bottom
-    (u) => [-(w / 2 + u), -(h / 2 + u), -(w / 2 + u), h / 2 + u], // left
-  ];
-  for (const side of sides) {
-    const base = pos.length / 3;
-    for (let k = 0; k < P.length; k++) {
-      const [xa, ya, xb, yb] = side(P[k][0]);
-      pos.push(xa, ya, P[k][1], xb, yb, P[k][1]);
-      const shade = [0.48, .55, .85, 1, .19, .87, .33, .94, .48][k];
-      colors.push(shade, shade*.97, shade*.90, shade*.97, shade*.94, shade*.88);
-      const v = k / (P.length - 1);
-      uv.push(0, v, 2, v);
-    }
-    for (let k = 0; k < P.length - 1; k++) {
-      const a = base + k * 2;
-      // The profile travels from the back around the outside to the inner lip.
-      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
-// carved wing names for the waygates — one material per wing, kept for
-// the session (wing count is bounded by the folder structure)
-const gateNameMats = new Map();
-function gateNameMat(wingName) {
-  let mat = gateNameMats.get(wingName);
-  if (mat) return mat;
-  const c = document.createElement('canvas');
-  c.width = 1024; c.height = 192;
-  const g = c.getContext('2d');
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  const label = `✦  ${wingDisplay(wingName)}  ✦`;
-  let px = 84;
-  do { g.font = `600 ${px}px "Iowan Old Style", Palatino, Georgia, serif`; px -= 4; }
-  while (px > 30 && g.measureText(label.toUpperCase()).width > 950);
-  g.strokeStyle = 'rgba(0,0,0,0.85)';
-  g.lineWidth = 7;
-  g.strokeText(label.toUpperCase(), 512, 100);
-  g.fillStyle = '#e9c96a';
-  g.fillText(label.toUpperCase(), 512, 100);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  mat = new THREE.MeshBasicMaterial({ map: t, transparent: true });
-  gateNameMats.set(wingName, mat);
-  return mat;
-}
-
-function makePlaque(label) {
-  const c = document.createElement('canvas');
-  c.width = 1024; c.height = 192;
-  const g = c.getContext('2d');
-  g.scale(2, 2);
-  g.fillStyle = 'rgba(20,16,8,0.85)';
-  roundRect(g, 2, 2, 508, 92, 12);
-  g.fill();
-  g.strokeStyle = 'rgba(224,182,74,0.8)';
-  g.lineWidth = 3;
-  roundRect(g, 6, 6, 500, 84, 10);
-  g.stroke();
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#e9dfc6';
-  let px = 40;
-  do { g.font = `italic ${px}px Georgia, serif`; px -= 2; }
-  while (px > 18 && g.measureText(label).width > 470);
-  g.fillText(label, 256, 50, 470);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-  const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.15, 0.216),
-    new THREE.MeshBasicMaterial({ map: t, transparent: true })
-  );
-  return m;
-}
-function roundRect(g, x, y, w, h, r) {
-  g.beginPath();
-  g.moveTo(x + r, y);
-  g.arcTo(x + w, y, x + w, y + h, r);
-  g.arcTo(x + w, y + h, x, y + h, r);
-  g.arcTo(x, y + h, x, y, r);
-  g.arcTo(x, y, x + w, y, r);
-  g.closePath();
 }
 
 function disposeSegment(idx) {
   const seg = segments.get(idx);
   if (!seg) return;
   scene.remove(seg.group);
+  seg.plate?.dispose();
   for (const d of seg.disposables) d.dispose?.();
   for (let i = photoMeshes.length - 1; i >= 0; i--)
     if (photoMeshes[i].segIdx === idx) photoMeshes.splice(i, 1);
@@ -1987,12 +1782,8 @@ function disposeSegment(idx) {
 }
 
 function updateSegments(playerS) {
-  const lo = Math.floor((playerS - BEHIND) / SEG_LEN);
-  const hi = Math.floor((playerS + AHEAD) / SEG_LEN);
-  for (const idx of segments.keys())
-    if (idx < lo || idx > hi) disposeSegment(idx);
-  for (let i = Math.max(0, lo); i <= hi; i++)
-    if (!segments.has(i)) buildSegment(i);
+  streamSegments(segments, playerS, SEG_LEN, buildSegment, disposeSegment);
+  footlights.update(segments, Math.floor(playerS / SEG_LEN));
 }
 
 // ───────────────────────────────────────── fireflies ──
@@ -2002,15 +1793,16 @@ const ffPos = new Float32Array(FIREFLIES * 3);
 const ffPhase = new Float32Array(FIREFLIES);
 const ffData = []; // {s, lat, y, drift}
 for (let i = 0; i < FIREFLIES; i++) {
-  ffData.push({ s: Math.random() * AHEAD, lat: (Math.random() - 0.5) * 18, y: Math.random() * 5 - 0.5, drift: Math.random() * 2 });
+  ffData.push({ s: Math.random() * FIREFLY_RANGE, lat: (Math.random() - 0.5) * 18, y: Math.random() * 5 - 0.5, drift: Math.random() * 2 });
   ffPhase[i] = Math.random() * Math.PI * 2;
 }
 ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
 ffGeo.setAttribute('aPhase', new THREE.BufferAttribute(ffPhase, 1));
 const ffMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  uniforms: { uTime: { value: 0 } },
+  uniforms: { uTime: { value: 0 }, uScale: { value: 1 } },
   vertexShader: `
+    uniform float uScale;
     attribute float aPhase;
     varying float vA;
     uniform float uTime;
@@ -2019,30 +1811,30 @@ const ffMat = new THREE.ShaderMaterial({
       // fireflies belong to the near path: they carry no fog, so without
       // this fade they read as crisp specks floating over the distant mist
       vA = (0.25 + 0.75 * pow(0.5 + 0.5 * sin(uTime * 1.7 + aPhase), 2.0))
-        * smoothstep(55.0, 24.0, -mv.z) * smoothstep(1., 3., -mv.z);
-      gl_PointSize = min(38., 290.0 * vA / max(1.0, -mv.z));
+        * (1. - smoothstep(18., 43., length(mv.xyz))) * smoothstep(1., 3., -mv.z);
+      gl_PointSize = uScale * min(35., 245.0 * vA / max(1.0, -mv.z));
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
     varying float vA;
     void main() {
       float d = length(gl_PointCoord - 0.5);
-      float a = (.24 * exp(-d * 8.) + smoothstep(.115, .03, d)) * vA;
-      gl_FragColor = vec4(2.5, 1.3, .28, a);
+      float core = 1. - smoothstep(.022,.099,d);
+      float halo = exp(-26.*d*d) * (1. - smoothstep(.28,.5,d));
+      gl_FragColor = vec4(1.92, 1.05, .26, (core + .16*halo) * vA);
     }`,
 });
 const fireflies = new THREE.Points(ffGeo, ffMat);
+fireflies.frustumCulled = false; // positions follow the walker beyond the initial bounds
 scene.add(fireflies);
 
 function updateFireflies(playerS, t) {
   for (let i = 0; i < FIREFLIES; i++) {
     const f = ffData[i];
-    if (f.s < playerS - 15 || f.s > playerS + AHEAD) {
-      f.s = playerS + Math.random() * AHEAD * 0.8;
-      f.lat = (Math.random() - 0.5) * 18;
-      f.y = Math.random() * 5 - 0.5;
-    }
-    pathFrame(f.s, _pos, _tan, _side);
+    // Wrap only beyond the visible range in either direction. Walking
+    // back around a bend restores the same lights at the same positions.
+    const cycle = Math.max(0, Math.round((playerS-f.s)/FIREFLY_RANGE));
+    pathFrame(f.s + cycle*FIREFLY_RANGE, _pos, _tan, _side);
     const wob = Math.sin(t * 0.4 + ffPhase[i]) * f.drift;
     ffPos[i * 3] = _pos.x + _side.x * (f.lat + wob);
     ffPos[i * 3 + 1] = _pos.y + f.y + Math.sin(t * 0.6 + ffPhase[i] * 2) * 0.8;
@@ -2064,7 +1856,9 @@ const lampPool = [];
       l.shadow.mapSize.set(1024, 1024);
       l.shadow.camera.near = 0.3;
       l.shadow.camera.far = 15;
-      l.shadow.bias = -0.006;
+      l.shadow.bias = -.002;
+      l.shadow.normalBias = .012;
+      l.shadow.radius = 3;
     }
     scene.add(l);
     lampPool.push(l);
@@ -2080,13 +1874,23 @@ function updateLamps(t) {
       _lampsByDist.push([dx * dx + dz * dz, lamp]);
     }
   _lampsByDist.sort((a, b) => a[0] - b[0]);
+  // Ease the last source out as its replacement approaches. Fade the
+  // single shadow cube through the handoff between the two nearest lights.
+  const next = Math.sqrt(_lampsByDist[lampPool.length]?.[0] ?? Infinity);
   for (let i = 0; i < lampPool.length; i++) {
     const light = lampPool[i];
     if (!_lampsByDist[i]) { light.intensity = 0; continue; }
     const lamp = _lampsByDist[i][1];
-    const base = lamp.i ?? 21;
+    const base = lamp.i ?? 31;
     light.position.set(lamp.x, lamp.y, lamp.z);
-    light.intensity = base + base * 0.09 * Math.sin(t * 7 + lamp.phase) * Math.sin(t * 3.1 + lamp.phase * 2);
+    const distance = Math.sqrt(_lampsByDist[i][0]);
+    const weight = THREE.MathUtils.smoothstep(next-distance, 0, 3);
+    const pulse = Math.sin(t*7 + lamp.phase) * Math.sin(t*3.1 + lamp.phase*2);
+    light.intensity = base * weight * (1 + .065*pulse);
+    if (light.castShadow) {
+      const second = Math.sqrt(_lampsByDist[1]?.[0] ?? Infinity);
+      light.shadow.intensity = .83 * THREE.MathUtils.smoothstep(second-distance, 0, 1.4);
+    }
   }
 }
 
@@ -2164,23 +1968,24 @@ function makeMistMat({ scale, speed, opacity, seed }) {
       }`,
   });
 }
-let mist = null;
-if (!LOW_FX) {
+function setupMist(clouds) {
+  if (LOW_FX) return;
   // the near sea: broad moonlit billows just below the deck
   const nearMat = makeMistMat({ scale: 0.010, speed: 0.011, opacity: 0.22, seed: 0.0 });
-  mist = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100), nearMat);
+  const mist = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100), nearMat);
   mist.rotation.x = -Math.PI / 2;
   mist.renderOrder = -2;
   scene.add(mist);
   mistLayers.push({ mesh: mist, mat: nearMat, drop: 18 });
-  // a fainter, slower deep layer for parallax
-  const farMat = makeMistMat({ scale: 0.006, speed: 0.006, opacity: 0.14, seed: 0.06 });
-  const mistFar = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), farMat);
+  // A single texture lookup replaces the second noise pass on devices
+  // that can show the cloud bank. Its edge is beyond the angular fade.
+  const farMat = clouds || makeMistMat({ scale: 0.006, speed: 0.006, opacity: 0.14, seed: 0.06 });
+  const size = clouds ? 480 : 1600;
+  const mistFar = new THREE.Mesh(new THREE.PlaneGeometry(size, size), farMat);
   mistFar.rotation.x = -Math.PI / 2;
   mistFar.renderOrder = -3;
   scene.add(mistFar);
-  mistLayers.push({ mesh: mistFar, mat: farMat, drop: 46 });
-  skyGroup.userData.mistMat = nearMat;
+  mistLayers.push({ mesh: mistFar, mat: farMat, drop: clouds ? 72 : 46 });
 }
 
 // stray wisps of the mist sea, lapping at the causeway's flanks
@@ -2237,8 +2042,11 @@ const wispLight = new THREE.PointLight(0xffd98a, 0, 9, 2);
 wisp.add(wispLight);
 
 function tourStart() {
-  if (photos.length === 0 || tour.active) return;
+  if (photos.length === 0 || tour.active || jump || mapOpen) return;
+  keys.clear();
+  document.exitPointerLock?.();
   player.glide = 0;
+  pendingBehold = false;
   tour.active = true;
   tour.phase = 'travel';
   tour.targetIdx = nextPlateIndex(player.s, SEG_LEN);
@@ -2247,7 +2055,7 @@ function tourStart() {
   wispLight.intensity = 4;
   wisp.position.copy(camera.position);
   tourBadge.hidden = false;
-  if (mode === 'inspect') returnToPath();
+  returnToPath();
 }
 
 function tourStop() {
@@ -2258,6 +2066,11 @@ function tourStop() {
   wispLight.intensity = 0;
   tourBadge.hidden = true;
   if (mode === 'inspect' || mode === 'flying') returnToPath();
+}
+
+function tourDepart() {
+  tour.phase = 'depart';
+  returnToPath();
 }
 
 function plateMeshForSeg(idx) {
@@ -2271,6 +2084,7 @@ function tourUpdate(dt, t) {
   const targetS = plateS(tour.targetIdx, SEG_LEN);
 
   if (tour.phase === 'travel') {
+    if (mode !== 'walk') return;
     // glide the walker along the path toward the plate
     const remaining = targetS - player.s;
     const step = Math.min(Math.abs(remaining), TOUR_SPEED * dt * Math.min(1, 0.25 + Math.abs(remaining) / 8));
@@ -2290,11 +2104,11 @@ function tourUpdate(dt, t) {
 
     if (Math.abs(remaining) < 1.2) {
       const mesh = plateMeshForSeg(tour.targetIdx);
-      if (mesh) {
+      if (mesh && mesh.material.map !== unavailableTex) {
         tour.phase = 'behold';
         beholdPlate(mesh);
       } else {
-        // plate not built (shouldn't happen) — move on
+        // Keep moving past missing or unreadable files.
         tour.targetIdx += 1;
       }
     }
@@ -2303,11 +2117,10 @@ function tourUpdate(dt, t) {
     if (mode === 'inspect') { tour.phase = 'dwell'; tour.dwell = 0; }
   } else if (tour.phase === 'dwell') {
     hoverWispByPlate(dt, t);
+    // Software rendering and readback can take longer than the whole stop.
+    if (CAPTURE_MODE === 'tour') return;
     tour.dwell += dt;
-    if (tour.dwell >= TOUR_DWELL) {
-      tour.phase = 'depart';
-      returnToPath();
-    }
+    if (tour.dwell >= TOUR_DWELL) tourDepart();
   } else if (tour.phase === 'depart') {
     if (mode === 'walk') {
       tour.targetIdx = nextPlateIndex(player.s, SEG_LEN);
@@ -2367,13 +2180,11 @@ const plateNumber = document.getElementById('plate-number');
 const plateMeta = document.getElementById('plate-meta');
 
 addEventListener('keydown', (e) => {
-  if (e.repeat || controls.open) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || controls.open || gl.isContextLost() || jump) return;
   if (hud.hidden) {
     if (e.code === 'Enter' && e.target === document.body && !enterBtn.hidden) enterGallery();
     return;
   }
-  keys.add(e.code);
-  if (e.code === 'KeyH' && !mapOpen) hintPill.classList.toggle('faded');
   if (e.code === 'KeyM') {
     mapOpen ? closeMap() : openMap();
     return;
@@ -2382,6 +2193,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape') closeMap();
     return;
   }
+  keys.add(e.code);
+  if (e.code === 'KeyH') hintPill.classList.toggle('faded');
   if (e.code === 'KeyT') {
     tour.active ? tourStop() : tourStart();
     return;
@@ -2411,6 +2224,7 @@ function plateAt(x, y) {
   return raycaster.intersectObjects(photoMeshes.map(p => p.mesh), false)[0]?.object;
 }
 canvas.addEventListener('click', e => {
+  if (jump || mapOpen) return;
   if (tour.active) { tourStop(); return; }
   if (mode === 'inspect') { returnToPath(); return; }
   if (mode !== 'walk') return;
@@ -2429,7 +2243,7 @@ canvas.addEventListener('touchstart', e => {
   touch = { x, y };
 }, { passive: false });
 canvas.addEventListener('touchmove', e => {
-  if (!touch || mode !== 'walk') return;
+  if (!touch || mode !== 'walk' || mapOpen || jump) return;
   e.preventDefault();
   const { clientX: x, clientY: y } = e.touches[0];
   player.yaw += (x - touch.x) * .004;
@@ -2440,15 +2254,17 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
 });
 addEventListener('mousemove', (e) => {
-  if (!locked || mode !== 'walk') return;
+  if (!locked || mode !== 'walk' || mapOpen || jump || tour.active) return;
   player.yaw -= e.movementX * 0.0023;
   player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0023, -1.35, 1.35);
 });
 addEventListener('wheel', (e) => {
-  if (mapOpen || hud.hidden) return;
+  if (mapOpen || jump || hud.hidden || gl.isContextLost() || e.ctrlKey || e.target === plateName) return;
   if (tour.active) tourStop();
   if (mode !== 'walk') return;
-  player.glide = THREE.MathUtils.clamp(player.glide + e.deltaY * 0.014, -16, 26);
+  const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+    e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? innerHeight : 1;
+  player.glide = THREE.MathUtils.clamp(player.glide + e.deltaY * unit * .014, -16, 26);
 }, { passive: true });
 
 document.getElementById('plate-return').addEventListener('click', () => {
@@ -2469,22 +2285,32 @@ fullscreenBtn.onclick = async () => {
 document.addEventListener('fullscreenchange', () => {
   fullscreenBtn.querySelector('span').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
 });
+// Resizing the canvas clears it. Keep the previous frame stretched by CSS
+// until the GPU fence allows us to draw at the new size in the same tick.
+let resizePending = false;
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = viewAngle();
   camera.updateProjectionMatrix();
   if (inspected) fitPhoto(inspected);
-  renderer.setPixelRatio(pixelRatio());
-  composer?.setPixelRatio(pixelRatio());
-  renderer.setSize(innerWidth, innerHeight);
+  resizePending = true;
+});
+function resizeBuffers() {
+  const ratio = pixelRatio();
+  renderer.setDrawingBufferSize(innerWidth, innerHeight, ratio);
+  composer?.setPixelRatio(ratio);
   composer?.setSize(innerWidth, innerHeight);
   skyGroup.userData.starMat.uniforms.uScale.value = Math.max(1, canvas.height / 1180);
-});
+  skyGroup.userData.resizeSky?.();
+  resizePending = false;
+}
 
 // ───────────────────────────────────────── the Wayfarer's Map ──
 // Press M: every wing of the gallery, one step away. Choosing a wing
 // fades the night and sets the walker down just before its waygate.
 let mapOpen = false;
+let mapOpener = null;
+let jump = null;
 let currentWingName = null;
 
 function buildMapRows() {
@@ -2516,7 +2342,10 @@ function buildMapRows() {
 }
 
 function openMap() {
+  if (jump || mapOpen) return;
+  mapOpener = document.activeElement;
   tourStop();
+  touch = null;
   player.glide = 0;
   keys.clear();
   mapOpen = true;
@@ -2532,7 +2361,17 @@ function openMap() {
 function closeMap() {
   mapOpen = false;
   wayMap.hidden = true;
-  hud.inert = panel.inert = false;
+  hud.inert = panel.inert = !!jump;
+  if (!jump) restoreMapFocus();
+}
+function restoreMapFocus() {
+  // A jump can hide the original control, for example the return button
+  // on an inspected photo. The canvas remains available with hints off.
+  const fallback = document.getElementById(panel.hidden ? 'map-btn' : 'plate-return');
+  const target = [mapOpener, fallback, canvas].find(el =>
+    el !== document.body && el?.getClientRects().length);
+  target?.focus({ preventScroll: true });
+  mapOpener = null;
 }
 
 function teleportToWing(wing) {
@@ -2541,19 +2380,21 @@ function teleportToWing(wing) {
   teleportTo(Math.max(2, idx * SEG_LEN - 7));
 }
 async function teleportTo(s) {
+  jump = 'fading';
   closeMap();
   fadeEl.classList.add('dark');
-  await new Promise((r) => setTimeout(r, 380));
+  if (!reducedMotion.matches) await new Promise((r) => setTimeout(r, 380));
   mode = 'walk';
   inspected = null;
+  hovered = null;
   panel.hidden = true;
+  entrance = 0;
   player.s = Math.max(2, s);
   player.lat = 0;
   player.glide = 0;
   player.pitch = .075;
   faceAlongPath();
-  updateSegments(player.s);
-  fadeEl.classList.remove('dark');
+  jump = 'arrived';
 }
 
 // keep the HUD's "wing of…" line current (cheap; runs on the hover tick)
@@ -2580,19 +2421,34 @@ function fitPhoto(mesh) {
   mesh.getWorldPosition(center);
   const normal = new THREE.Vector3(0, 0, 1)
     .applyQuaternion(mesh.getWorldQuaternion(new THREE.Quaternion()));
-  const heightFraction = innerHeight < 550 ? .54 : .63;
+  // The caption can wrap or stack above its button. Measure it before the
+  // flight so a long filename never covers the frame or its angled plaque.
+  const hidden = panel.hidden;
+  panel.hidden = false;
+  const bottom = panel.firstElementChild.getBoundingClientRect().top / innerHeight - .028;
+  const top = tour.active ? tourBadge.getBoundingClientRect().bottom / innerHeight + .02 : .09;
+  panel.hidden = hidden;
+  const half = mesh.scale.y / 2;
+  const above = half + .17, below = half + .47;
   const size = Math.max((mesh.scale.x + .34) / (camera.aspect * .85),
-    (mesh.scale.y + .34) / heightFraction);
+    (mesh.scale.y + .34) / .63, (above + below) / Math.max(.25, bottom - top));
+  const centerY = THREE.MathUtils.clamp(.428, top + above/size, bottom - below/size);
   const dist = size / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   flyTo.pos.copy(center).addScaledVector(normal, dist);
   _m.lookAt(flyTo.pos, center, new THREE.Vector3(0, 1, 0));
   flyTo.quat.setFromRotationMatrix(_m);
-  flyTo.pos.y -= size * .072;
+  flyTo.pos.y -= size * (.5 - centerY);
 
   if (mode === 'inspect') {
     camera.position.copy(flyTo.pos);
     camera.quaternion.copy(flyTo.quat);
   }
+}
+
+function updatePlateMeta() {
+  const map = inspected.material.map;
+  plateMeta.textContent = map === unavailableTex ? 'Photo unavailable' :
+    map === placeholderTex ? '' : inspected.userData.dims + ' px';
 }
 
 function beholdPlate(mesh) {
@@ -2606,9 +2462,9 @@ function beholdPlate(mesh) {
   flyFrom.quat.copy(camera.quaternion);
 
   inspected = mesh;
-  fitPhoto(mesh);
   const photo = mesh.userData.photo;
   plateName.textContent = displayName(photo);
+  plateName.scrollTop = 0;
   if (photo.artist) {
     plateKicker.textContent = `${photo.artist} · ${photo.year}`;
   } else if (wings.length > 1) {
@@ -2618,7 +2474,8 @@ function beholdPlate(mesh) {
     plateKicker.textContent = 'From the collection';
   }
   plateNumber.textContent = `Plate ${romanize(mesh.userData.plate + 1)} of ${romanize(photos.length)}`;
-  plateMeta.textContent = mesh.userData.dims ? `${mesh.userData.dims} px` : '';
+  updatePlateMeta();
+  fitPhoto(mesh);
 }
 
 function settleBeholdForCapture() {
@@ -2718,7 +2575,8 @@ async function boot() {
   try {
     const [res] = await Promise.all([
       fetch(query.has('demo') ? '/api/photos?demo' : '/api/photos'), loadGalleryProps(), loadGalleryIslands(),
-      buildSky(skyGroup, scene, renderer),
+      buildSky(skyGroup, scene, renderer, !LOW_FX).then(setupMist),
+      document.fonts.load('600 72px Cormorant').catch(() => {}),
     ]);
 
     const data = await res.json();
@@ -2727,10 +2585,13 @@ async function boot() {
     buildMapRows();
     if (photos.length === 0) {
       veilStatus.textContent = 'The gallery walls are bare.';
-      veilHint.innerHTML =
-        `No images were found in <code>${escapeHtml(data.dir)}</code>.<br>` +
-        `Conjure sample plates with <code>npm run samples</code>, or point the ` +
-        `gallery at your own photographs:<br><code>npm start -- ~/Pictures/landscapes</code>`;
+      const folder = document.createElement('code');
+      folder.textContent = data.dir;
+      const demo = document.createElement('a');
+      demo.href = LOW_FX ? '?demo&quality=low' : '?demo';
+      demo.textContent = 'explore the Monet exhibition';
+      veilHint.replaceChildren('No photographs found in', folder,
+        'Add images to this folder and reload, or ', demo, '.');
       veilHint.hidden = false;
     } else {
       const count = photos[0].artist
@@ -2764,16 +2625,14 @@ async function boot() {
       hud.hidden = false;
     }
     worldReady = true;
-    if (query.has('behold')) pendingBehold = true;
     if (query.has('tour')) pendingTour = true;
+    else if (query.has('behold')) pendingBehold = true;
   } catch (err) {
     veilStatus.textContent = 'The path could not be unrolled.';
     veilHint.textContent = String(err);
     veilHint.hidden = false;
+    document.getElementById('retry-btn').hidden = false;
   }
-}
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function enterGallery(guided = false) {
@@ -2790,7 +2649,16 @@ guidedBtn.onclick = () => enterGallery(true);
 let lastFrame = 0;
 let lastRender = 0;
 let frameFence = null;
-canvas.addEventListener('webglcontextlost', () => { frameFence = null; });
+const graphicsLost = document.getElementById('graphics-lost');
+graphicsLost.addEventListener('cancel', event => event.preventDefault());
+canvas.addEventListener('webglcontextlost', () => {
+  frameFence = null;
+  keys.clear();
+  player.glide = 0;
+  document.exitPointerLock?.();
+  graphicsLost.showModal();
+});
+canvas.addEventListener('webglcontextrestored', () => graphicsLost.close());
 let hoverTick = 0;
 
 // dev hook: lets tooling read the walker's state
@@ -2798,6 +2666,8 @@ window.__scene = scene;
 window.__winding = () => ({
   mode, s: player.s, flyT,
   plates: photoMeshes.length,
+  photos: photoProgress(segments, inspected),
+  frame: renderer.info.render.frame,
   cam: camera.position.toArray().map((v) => +v.toFixed(2)),
   panelHidden: panel.hidden,
   tour: { active: tour.active, phase: tour.phase, targetIdx: tour.targetIdx },
@@ -2888,33 +2758,56 @@ function animate(now = 0) {
   }
   if (hud.hidden && now - lastRender < 1000 / 30) return;
   lastRender = now;
+  if (resizePending) resizeBuffers();
   fireflies.visible = !inspected;
   if (fireflies.visible) updateFireflies(player.s, t);
 
-  // bobbing rocks & flickering lantern glows
+  // Use the same view for both levels of the windblown planting.
+  camera.updateMatrixWorld();
+  meadowView.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   for (const seg of segments.values()) {
+    // Bounds include the half-span, shoulders and the crown of a gate.
+    seg.road.visible = seg.center.distanceToSquared(camera.position) < (HORIZON+14)**2;
     seg.plate?.focus(inspected ? seg.photoMesh === inspected :
       !LOW_FX && Math.abs(plateS(seg.idx, SEG_LEN) - player.s) < 7);
-    if (seg.meadow) seg.meadow.visible = seg.center.distanceToSquared(camera.position) < 32 ** 2;
+    seg.updateMeadow?.(camera.position, LOW_FX, meadowView);
+    seg.updateLanterns?.(camera.position, LOW_FX, t);
+    seg.updateFrame?.(camera.position, LOW_FX);
+    if (seg.dial) seg.dial.rotation.x = .76 + t * .055;
     if (seg.sails) seg.sails.rotation.z = seg.idx * 1.7 + t * .24;
     for (const b of seg.bobbers) {
-      if (b.amp > 0) b.obj.position.y = b.base + Math.sin(t * 0.5 + b.phase) * b.amp;
-      if (b.flick) b.flick.opacity = b.opacity * (1 + 0.12 * Math.sin(t * 7 + b.phase) * Math.sin(t * 3.1 + b.phase * 2));
+      if (b.amp > 0) {
+        // The largest of the sky landmarks is a multi-span aqueduct.
+        b.obj.visible = b.obj.position.distanceToSquared(camera.position) < (HORIZON+36)**2;
+        b.obj.position.y = b.base + Math.sin(t * 0.5 + b.phase) * b.amp;
+      }
+      if (b.flick) {
+        const distance = b.obj.getWorldPosition(_p0).distanceTo(camera.position);
+        const flicker = 1 + .12*Math.sin(t*7+b.phase)*Math.sin(t*3.1+b.phase*2);
+        b.flick.opacity = b.opacity*flicker*(1-THREE.MathUtils.smoothstep(distance, FADE_START, HORIZON));
+      }
     }
   }
 
   // walker's lantern-light drifts just ahead, flickering gently
   pathFrame(player.s + 3, _pos, _tan, _side);
   walkerLight.position.set(_pos.x, _pos.y + 2.4, _pos.z);
-  walkerLight.intensity = 2.5 + Math.sin(t * 4.3) * .12;
+  walkerLight.intensity = 1.42 + Math.sin(t * 4.3) * .06;
 
-  // The moon’s shadow frustum travels with the walker.
+  // Keep the moon's shadow texels anchored to the world while walking.
+  // Round only in the two axes of the shadow camera's image plane.
   if (moonLight.castShadow) {
-    moonLight.position.copy(walkPos).addScaledVector(MOON_DIR, 120);
-    moonLight.target.position.copy(walkPos);
+    const target = moonLight.target.position.copy(walkPos);
+    const { camera: sc, mapSize } = moonLight.shadow;
+    const step = (sc.right - sc.left) / mapSize.x;
+    const x = walkPos.dot(shadowRight), y = walkPos.dot(shadowUp);
+    target.addScaledVector(shadowRight, Math.round(x/step)*step - x);
+    target.addScaledVector(shadowUp, Math.round(y/step)*step - y);
+    moonLight.position.copy(target).addScaledVector(MOON_DIR, 120);
   }
   updateLamps(t);
   updateMistWisps(t);
+  wind.update(t);
   garden?.update(t);
   for (const layer of mistLayers) {
     layer.mesh.position.set(camera.position.x, camera.position.y - layer.drop, camera.position.z);
@@ -2925,6 +2818,7 @@ function animate(now = 0) {
   skyGroup.position.copy(camera.position);
   skyGroup.userData.starMat.uniforms.uTime.value = t;
   ffMat.uniforms.uTime.value = t;
+  ffMat.uniforms.uScale.value = Math.max(1, canvas.height / 1190);
 
   hoverTick += dt;
   if (hoverTick > 0.08) { hoverTick = 0; updateHover(); updateWing(); }
@@ -2932,6 +2826,14 @@ function animate(now = 0) {
   if (composer) composer.render();
   else renderer.render(scene, camera);
   frameFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  // A busy GPU can defer the first new frame past the end of the fade.
+  if (jump === 'arrived') {
+    jump = null;
+    updateWing();
+    hud.inert = panel.inert = false;
+    fadeEl.classList.remove('dark');
+    restoreMapFocus();
+  }
 }
 
 boot();

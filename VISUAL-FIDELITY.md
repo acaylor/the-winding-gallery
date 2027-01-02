@@ -24,22 +24,25 @@ The same reusable surfaces, geometry, and lighting apply throughout the gallery.
 ## Twilight gallery materials
 
 The studio previews show the source meshes. In the browser, `public/main.js`
-adjusts the shared materials before cloning or instancing them. Check the
+and `public/finishes.js` adjust the materials before instancing. Check the
 finished lighting on the path.
 
 | Model | Browser adjustment |
 | --- | --- |
 | `gallery-islands.glb` | Both detail levels use the external Mossy Rock color and normal maps. The embedded limestone color and rock normal still download with the GLB but go unused. The embedded roughness map remains active. |
-| `keeper-lantern.glb` | The Honey opal material uses color `#824013` and an emissive intensity of 1.3. |
+| `keeper-lantern.glb` | The nonmetallic Honey opal diffuser grades from amber edges to a hot core. The light falloff on the cage accounts for the width of the source. |
 | `gallery-paving.glb` | Curbs and flags use tint `#b6bad1`, roughness map at full strength and normal scale 0.34. |
 
-Every metallic material in the prop kits has roughness of at least 0.65
-and metalness of at most 0.58. This covers the lantern, plinth, arch,
-waygate, frame corners and sky garden. It includes Honey opal, which is
-slightly metallic.
+The metal shader uses the [foundry map](ASSETS.md#procedural-detail-maps)
+to vary surface relief, color, roughness and metalness. The bronze
+has a rougher base finish than the brass. The frame uses a narrow raised fillet, a
+dark cove and gilded beads around the photograph.
 
-`public/garden.js` adds limestone and moss maps, lights the windows and
-shades, and gives the bellflowers a faint glow. The
+`public/garden.js` lights the windows and shades. `public/finishes.js` applies
+limestone to the buildings, patina to the copper roofs and the Mossy Rock
+maps to the basalt cliffs. The arch and waygate reuse the lichen scan
+along ledges and near the ground. A shared foliage shader softens highlights and lets moonlight
+through the firs, ivy and bellflowers. The
 [sky garden preview](assets/blender/sky-garden-preview.png) shows the
 individual parts under studio lighting. The measurements below describe
 the earlier fidelity pass.
@@ -115,3 +118,43 @@ Blender models, including the [balloon, windmill and aqueduct](assets/blender/sk
 
 The Pages workflow captures current gallery views at 3840 × 2160 with
 the Monet exhibition. See [asset provenance and rebuild instructions](ASSETS.md).
+
+## Checks for the changes since 0.9.0
+
+For an entrance comparison, use `/?demo&auto&s=11&yaw=42` at 3840 × 2160
+with reduced motion enabled. Wait for the nearby plates to load. Read
+`renderer.info.render` after the composer draws, with automatic resets
+disabled and one reset immediately before rendering.
+
+| Entrance view | Draw calls | Triangles across all passes |
+| --- | ---: | ---: |
+| 0.9.0 | 1,085 | 1,932,864 |
+| Before the planting fix | 1,144 | 4,440,421 |
+| Full-height planting | 1,204 | 4,880,329 |
+| Individual curb light transitions | 1,206 | 4,932,745 |
+
+The denser scenery increases geometry work. Chromium with SwiftShader
+also rendered the entrance, star dial and waterfall at 5120 × 2880.
+Frame rates still need checking on the target GPU.
+
+Additional checks exercise scenery changes outside the entrance.
+
+- Walk from 2 m through the first arch and look back. The flowers
+  beyond the arch should be visible from the start and hold their
+  height on approach. Repeat with reduced effects. In both modes check
+  the beds at the edges of the screen while turning. Watch the amber
+  glass beyond the arch and the colour of the flowers beneath it as
+  the individual lamp housings gain detail. Include NVIDIA OpenGL in
+  this check. At 4.6 m, look below Water Lilies for a white band across
+  the beds and along the lamp posts. Early pixel discards caused this
+  on OpenGL even when the same GPU rendered the scene correctly on Vulkan.
+- Compare vertical placement rays with full mesh intersections on all
+  three small islands. `test/islands.test.js` checks both sides of the
+  rock over 720 rays with varied scale, heading and position.
+- For a streaming stress test, populate 5,000 one-picture wings by
+  cycling the six demo URLs. At default quality and 1920 × 1080, jump
+  from 12 m to 396 m, advance in 3,040 m steps to 79,436 m, then return
+  to 396 m and 12 m twice. The scene held at most 24 sections and 24
+  gate labels. Across 32 sampled views, WebGL reported no errors.
+  This exercises repeated URLs. A collection of distinct images will
+  need more downloads and decodes.

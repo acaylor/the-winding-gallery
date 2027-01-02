@@ -91,6 +91,9 @@ pnpm start
 ```
 
 Open **http://localhost:4173** and choose **Enter gallery** or **Take a guided tour**.
+Use a browser with WebGL 2. The gallery automatically reduces effects
+when the graphics device cannot render the full lighting passes. If
+movement feels slow, you can also [choose reduced effects](http://localhost:4173/?quality=low).
 With no directory argument, the server looks for `photos/`. If that folder
 is missing, it shows six Monet paintings from the Art Institute of Chicago.
 Open [the starter exhibition](http://localhost:4173/?demo) at any time with
@@ -130,10 +133,14 @@ winding-gallery ~/Pictures/landscapes --port=4173
   with broad local turns. Segments of causeway — flagstones, curbs,
   plinths, lanterns, arches, drifting rocks — are built ahead of you and
   dissolved behind you.
-- The gallery renders up to **3840 × 2160** at default quality. Nearby and
+- The gallery renders up to **5120 × 2880** at default quality. Larger
+  displays use an 8K panorama of the cloud deck and Milky Way. Nearby and
   inspected plates use up to 4096 pixels on the long edge, limited by the
   original image and your graphics hardware. Repeated frames share
   previews of up to 1536 pixels that are released as you walk away.
+- A missing or unreadable image shows **Photo unavailable**. The guided
+  tour skips that frame. After replacing the file, reload the gallery
+  to rescan the folder.
 - [ASSETS.md](ASSETS.md#asset-policy) covers the asset policy, credits,
   licenses and Blender rebuild commands.
 

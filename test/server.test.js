@@ -163,6 +163,76 @@ test('GET /photos/<file> streams the image with its mime type', async () => {
   assert.equal((await res.arrayBuffer()).byteLength, 4);
 });
 
+test('losing read permission stops both downloads and cache reuse', async t => {
+  const file = path.join(fs.realpathSync(photoDir), 'private.jpg');
+  fs.writeFileSync(file, 'photo');
+  t.after(() => fs.unlinkSync(file));
+  const url = base + '/photos/private.jpg';
+  const original = await fetch(url);
+  assert.equal(await original.text(), 'photo');
+  const headers = { 'If-None-Match': original.headers.get('etag') };
+  // Simulate a listed file the OS refuses to open, even on CI running as root.
+  const open = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (name, ...args) => {
+    if (name === file) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    return open(name, ...args);
+  });
+  for (const options of [{}, { headers }, { method: 'HEAD' }]) {
+    const response = await fetch(url, options);
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.has('etag'), false);
+  }
+});
+
+test('cached models, scripts and photos are reused only while current', async t => {
+  const file = path.join(photoDir, 'edit.jpg');
+  fs.writeFileSync(file, 'one');
+  t.after(() => fs.unlinkSync(file));
+  for (const p of ['/main.js', '/assets/sky-garden.glb', '/photos/edit.jpg']) {
+    const url = base + p;
+    const first = await fetch(url, { method: 'HEAD' });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('cache-control'), 'private, no-cache');
+    const tag = first.headers.get('etag');
+    assert.ok(tag);
+    const headers = { 'If-None-Match': tag };
+    const cached = await fetch(url, { headers });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers.get('etag'), tag);
+    assert.equal(await cached.text(), '');
+    if (p === '/photos/edit.jpg') {
+      fs.writeFileSync(file, 'two');
+      fs.utimesSync(file, new Date(), new Date(1000));
+      const latest = await fetch(url, { headers });
+      assert.equal(latest.status, 200);
+      assert.notEqual(latest.headers.get('etag'), tag);
+      assert.equal(await latest.text(), 'two');
+    }
+  }
+});
+
+test('direct photo requests respect hidden files, skipped directories and linked entries', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'winding-photos-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'photos');
+  fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'notes.txt'), 'notes');
+  fs.writeFileSync(path.join(root, '.private.png'), 'private');
+  fs.writeFileSync(path.join(root, 'node_modules', 'skip.jpg'), 'skip');
+  fs.writeFileSync(path.join(root, 'Sun & Sea.JPG'), 'photo');
+  fs.symlinkSync(path.join(root, 'Sun & Sea.JPG'), path.join(root, 'linked.jpg'));
+  const link = path.join(dir, 'selected');
+  fs.symlinkSync(root, link, 'dir');
+  const srv = createGalleryServer(link);
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => srv.close());
+  const url = `http://127.0.0.1:${srv.address().port}/photos/`;
+  assert.equal(await (await fetch(url+'Sun%20%26%20Sea.JPG')).text(), 'photo');
+  for (const name of ['notes.txt','.private.png','node_modules/skip.jpg','linked.jpg']) {
+    assert.equal((await fetch(url+name)).status, 404);
+  }
+});
+
 test('path traversal is rejected', async () => {
   for (const evil of ['/photos/%2e%2e/%2e%2e/etc/passwd', '/photos/%2e%2e%2fserver.js']) {
     const res = await fetch(`${base}${evil}`);

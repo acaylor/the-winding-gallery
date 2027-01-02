@@ -4,6 +4,23 @@ import * as THREE from 'three';
 
 const MAX_RETRY_DELAY = 15000;
 
+// Frames extend beyond the photo streaming range. Count only the requested
+// photos and inspect the current bitmap, as dimensions survive a cache eviction.
+export function photoProgress(segments, inspected) {
+  let requested = 0, loaded = 0, detail = 0;
+  for (const { plate, photoMesh } of segments.values()) {
+    if (!plate) continue;
+    requested++;
+    const map = photoMesh.material.map;
+    if (!map.userData.width) continue;
+    loaded++;
+    if (!inspected || inspected === photoMesh) {
+      detail = Math.max(detail, map.image.width, map.image.height);
+    }
+  }
+  return { requested, loaded, detail };
+}
+
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
     const stop = () => { clearTimeout(timer); reject(signal.reason); };
@@ -96,12 +113,15 @@ export function photoCache(capabilities) {
     });
   }
 
-  return function hangPhoto(src, display) {
+  return function hangPhoto(src, display, unavailable) {
     let entry = previews.get(src);
     if (!entry) {
       const controller = new AbortController();
       const { signal } = controller;
-      const ready = withRetry(src, signal, () => loadPreview(src, signal));
+      const ready = withRetry(src, signal, () => loadPreview(src, signal)).catch(error => {
+        if (!signal.aborted) console.warn('Could not load', src, error);
+        return null;
+      });
       entry = { refs: 0, ready, controller };
       previews.set(src, entry);
     }
@@ -132,11 +152,10 @@ export function photoCache(capabilities) {
 
     const ready = entry.ready.then(texture => {
       if (disposed) return;
+      if (!texture) return unavailable?.();
       preview = texture;
       display(preview);
       if (focused) upgrade();
-    }).catch(error => {
-      if (!disposed) console.warn('Could not load', src, error);
     });
 
     return {

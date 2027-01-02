@@ -53,18 +53,16 @@ async function capture(browser, shot) {
     });
     // Slow software GL can paint a frame before the full scan has decoded.
     // Refuse to publish placeholders or a low-resolution close-up.
-    await page.waitForFunction(inspect => {
+    const ready = await page.waitForFunction(inspect => {
       const state = window.__winding?.();
       if (!state?.plates || !state.landmarks || !state.garden || state.sky !== 'panorama') return false;
       if (inspect && state.mode !== 'inspect') return false;
-      let loaded = 0, detailed = false;
-      window.__scene.traverse(obj => {
-        if (!obj.userData.photo || !obj.userData.dims) return;
-        loaded++;
-        if (obj.material.map.image.width >= 3000) detailed = true;
-      });
-      return loaded === state.plates && detailed;
+      const { loaded, requested, detail } = state.photos;
+      return loaded === requested && detail >= 3000 && state.frame;
     }, !!shot.inspect, { timeout: 180000 });
+    // Decode can finish between renders. Wait for a frame using those maps.
+    await page.waitForFunction(frame => window.__winding().frame > frame,
+      await ready.jsonValue(), { timeout: 180000 });
     const [width, height] = await page.locator('#scene').evaluate(canvas => [canvas.width, canvas.height]);
     if (width !== viewport.width * deviceScaleFactor || height !== viewport.height * deviceScaleFactor) {
       throw new Error(`Expected a 4K canvas for ${shot.name}, got ${width} × ${height}`);
@@ -75,6 +73,12 @@ async function capture(browser, shot) {
       await page.waitForFunction(() => window.__winding().mapOpen);
     }
     await page.waitForTimeout(SETTLE);
+    if (shot.inspect) {
+      const state = await page.evaluate(() => window.__winding());
+      if (state.mode !== 'inspect' || state.panelHidden || state.photos.detail < 3000) {
+        throw new Error(`Lost the full-detail close-up for ${shot.name}`);
+      }
+    }
 
     // Use an explicit device-scale clip. A bare CDP capture returns CSS pixels.
     const cdp = await page.context().newCDPSession(page);
